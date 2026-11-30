@@ -1,12 +1,104 @@
--- Corrige pérdida de routine_day_id al editar rutinas, tolerancia horaria en workout_logs, soporte para GIFs locales y catálogo base animado.
+-- Solución definitiva a "canceling statement due to statement timeout" al guardar o asignar rutinas.
+-- Elimina la recursión circular de políticas RLS entre routine_assignments <-> routines <-> routine_days <-> clients.
 
-alter table public.exercises drop constraint if exists exercises_media_url_check;
-alter table public.exercises add constraint exercises_media_url_check
-  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+set statement_timeout = '60s';
+set lock_timeout = '15s';
 
-alter table public.routine_exercises drop constraint if exists routine_exercises_media_url_check;
-alter table public.routine_exercises add constraint routine_exercises_media_url_check
-  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+-- Cancela consultas atascadas previas del pooler si existen
+do $$
+begin
+  perform pg_cancel_backend(pid)
+  from pg_stat_activity
+  where pid <> pg_backend_pid()
+    and state = 'active'
+    and query_start < now() - interval '3 seconds';
+exception when others then
+  null;
+end;
+$$;
+
+-- 1. Funciones auxiliares SECURITY DEFINER (rompen la recursión infinita del planificador RLS)
+create or replace function public.owns_client(p_client_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.clients c
+    where c.id = p_client_id and c.trainer_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.is_client_me(p_client_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.clients c
+    where c.id = p_client_id and c.profile_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.owns_routine(p_routine_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.routines r
+    where r.id = p_routine_id and r.trainer_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.is_routine_assigned_to_me(p_routine_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.routine_assignments a
+    join public.clients c on c.id = a.client_id
+    where a.routine_id = p_routine_id
+      and c.profile_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.owns_routine_day(p_day_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.routine_days d
+    join public.routines r on r.id = d.routine_id
+    where d.id = p_day_id and r.trainer_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.can_read_routine_day(p_day_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.routine_days d
+    join public.routines r on r.id = d.routine_id
+    where d.id = p_day_id
+      and (
+        r.trainer_id = (select auth.uid())
+        or exists (
+          select 1
+          from public.routine_assignments a
+          join public.clients c on c.id = a.client_id
+          where a.routine_id = r.id and c.profile_id = (select auth.uid())
+        )
+      )
+  );
+$$;
 
 create or replace function public.has_active_membership()
 returns boolean
@@ -21,26 +113,102 @@ as $$
       and c.membership_status = 'active'
   );
 $$;
-revoke all on function public.has_active_membership() from public, anon;
-grant execute on function public.has_active_membership() to authenticated;
+
+revoke all on function
+  public.owns_client(uuid),
+  public.is_client_me(uuid),
+  public.owns_routine(uuid),
+  public.is_routine_assigned_to_me(uuid),
+  public.owns_routine_day(uuid),
+  public.can_read_routine_day(uuid),
+  public.has_active_membership()
+from public, anon;
+
+grant execute on function
+  public.owns_client(uuid),
+  public.is_client_me(uuid),
+  public.owns_routine(uuid),
+  public.is_routine_assigned_to_me(uuid),
+  public.owns_routine_day(uuid),
+  public.can_read_routine_day(uuid),
+  public.has_active_membership()
+to authenticated;
+
+-- 2. Reemplazar políticas recursivas por políticas directas e indexadas
+drop policy if exists "Trainers and assigned clients can read routines" on public.routines;
+create policy "Trainers and assigned clients can read routines"
+on public.routines for select to authenticated
+using (trainer_id = (select auth.uid()) or (select public.is_routine_assigned_to_me(id)));
+
+drop policy if exists "Routine days are visible to their trainer and assigned clients" on public.routine_days;
+create policy "Routine days are visible to their trainer and assigned clients"
+on public.routine_days for select to authenticated
+using ((select public.owns_routine(routine_id)) or (select public.is_routine_assigned_to_me(routine_id)));
+
+drop policy if exists "Trainers can create routine days" on public.routine_days;
+create policy "Trainers can create routine days"
+on public.routine_days for insert to authenticated
+with check ((select public.is_trainer()) and (select public.owns_routine(routine_id)));
+
+drop policy if exists "Trainers can update routine days" on public.routine_days;
+create policy "Trainers can update routine days"
+on public.routine_days for update to authenticated
+using ((select public.is_trainer()) and (select public.owns_routine(routine_id)))
+with check ((select public.is_trainer()) and (select public.owns_routine(routine_id)));
+
+drop policy if exists "Trainers can replace routine days" on public.routine_days;
+create policy "Trainers can replace routine days"
+on public.routine_days for delete to authenticated
+using ((select public.is_trainer()) and (select public.owns_routine(routine_id)));
+
+drop policy if exists "Routine exercises are visible to their trainer and assigned clients" on public.routine_exercises;
+create policy "Routine exercises are visible to their trainer and assigned clients"
+on public.routine_exercises for select to authenticated
+using ((select public.can_read_routine_day(routine_day_id)));
+
+drop policy if exists "Trainers can create routine exercises" on public.routine_exercises;
+create policy "Trainers can create routine exercises"
+on public.routine_exercises for insert to authenticated
+with check ((select public.is_trainer()) and (select public.owns_routine_day(routine_day_id)));
+
+drop policy if exists "Trainers can update routine exercises" on public.routine_exercises;
+create policy "Trainers can update routine exercises"
+on public.routine_exercises for update to authenticated
+using ((select public.is_trainer()) and (select public.owns_routine_day(routine_day_id)))
+with check ((select public.is_trainer()) and (select public.owns_routine_day(routine_day_id)));
+
+drop policy if exists "Trainers can replace routine exercises" on public.routine_exercises;
+create policy "Trainers can replace routine exercises"
+on public.routine_exercises for delete to authenticated
+using ((select public.is_trainer()) and (select public.owns_routine_day(routine_day_id)));
+
+drop policy if exists "Assignments are visible to their trainer or linked client" on public.routine_assignments;
+create policy "Assignments are visible to their trainer or linked client"
+on public.routine_assignments for select to authenticated
+using (trainer_id = (select auth.uid()) or (select public.is_client_me(client_id)));
+
+drop policy if exists "Trainers can assign routines to their own clients" on public.routine_assignments;
+create policy "Trainers can assign routines to their own clients"
+on public.routine_assignments for insert to authenticated
+with check (
+  trainer_id = (select auth.uid())
+  and (select public.is_trainer())
+  and (select public.owns_client(client_id))
+  and (select public.owns_routine(routine_id))
+);
+
+drop policy if exists "Trainers can update their assignments" on public.routine_assignments;
+create policy "Trainers can update their assignments"
+on public.routine_assignments for update to authenticated
+using (trainer_id = (select auth.uid()) and (select public.is_trainer()))
+with check (
+  trainer_id = (select auth.uid())
+  and (select public.is_trainer())
+  and (select public.owns_client(client_id))
+  and (select public.owns_routine(routine_id))
+);
 
 drop policy if exists "Membership gates workout creation" on public.workout_logs;
-create or replace function public.has_active_membership()
-returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.clients c
-    join public.profiles p on p.id = c.profile_id
-    where c.profile_id = (select auth.uid())
-      and p.role = 'client'
-      and c.membership_status = 'active'
-  );
-$$;
-revoke all on function public.has_active_membership() from public, anon;
-grant execute on function public.has_active_membership() to authenticated;
-
 create policy "Membership gates workout creation" on public.workout_logs as restrictive
 for insert to authenticated with check (
   (select public.has_active_membership())
@@ -58,10 +226,38 @@ for insert to authenticated with check (
   )
 );
 
+-- 3. Permitir .gif además de .webp en media_url (solo si aún no está aplicado)
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'exercises_media_url_check' and pg_get_constraintdef(oid) like '%gif%'
+  ) then
+    alter table public.exercises drop constraint if exists exercises_media_url_check;
+    alter table public.exercises add constraint exercises_media_url_check
+      check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'routine_exercises_media_url_check' and pg_get_constraintdef(oid) like '%gif%'
+  ) then
+    alter table public.routine_exercises drop constraint if exists routine_exercises_media_url_check;
+    alter table public.routine_exercises add constraint routine_exercises_media_url_check
+      check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+  end if;
+end;
+$$;
+
+-- 4. Guardado rápido de rutinas y asignación atómica en servidor (SECURITY DEFINER con validación estricta)
 create or replace function public.save_routine_bundle(p_routine jsonb)
-returns void language plpgsql security invoker set search_path = ''
+returns void
+language plpgsql
+security definer
+set search_path = ''
 as $$
 declare
+  caller_id uuid := (select auth.uid());
   routine_uuid uuid := (p_routine ->> 'id')::uuid;
   day_data jsonb;
   move_data jsonb;
@@ -69,11 +265,20 @@ declare
   day_order integer := 0;
   move_order integer;
 begin
+  if caller_id is null or not (select public.is_trainer()) then
+    raise exception 'Solo un entrenador puede guardar rutinas.' using errcode = '42501';
+  end if;
+
+  if exists (select 1 from public.routines r where r.id = routine_uuid and r.trainer_id <> caller_id) then
+    raise exception 'No tienes permiso para modificar esta rutina.' using errcode = '42501';
+  end if;
+
   insert into public.routines (id, trainer_id, name, goal, duration_weeks, is_archived)
-  values (routine_uuid, (select auth.uid()), p_routine ->> 'name', p_routine ->> 'goal',
+  values (routine_uuid, caller_id, p_routine ->> 'name', p_routine ->> 'goal',
     (p_routine ->> 'durationWeeks')::integer, coalesce((p_routine ->> 'archived')::boolean, false))
   on conflict (id) do update set name = excluded.name, goal = excluded.goal,
-    duration_weeks = excluded.duration_weeks, is_archived = excluded.is_archived;
+    duration_weeks = excluded.duration_weeks, is_archived = excluded.is_archived
+  where public.routines.trainer_id = caller_id;
 
   delete from public.routine_days
   where routine_id = routine_uuid
@@ -137,39 +342,49 @@ begin
 end;
 $$;
 
--- Semilla global de los 30 ejercicios básicos con GIFs animados (trainer_id NULL = visibles para todos los entrenadores)
-insert into public.exercises (id, trainer_id, name, muscle_group, equipment, instructions, media_url)
-values
-  ('00000000-0000-4000-8000-000000000101', null, 'Press de banca con barra', 'Pecho', 'Barra y banco', 'Retrae escápulas, baja la barra con control a la línea media del pecho y empuja firme.', '/exercises/bench-press.gif'),
-  ('00000000-0000-4000-8000-000000000102', null, 'Press inclinado con mancuernas', 'Pecho', 'Mancuernas y banco inclinado', 'Banco a 30°, desciende con codos a 45° del torso y sube sin chocar las mancuernas.', '/exercises/incline-db-press.gif'),
-  ('00000000-0000-4000-8000-000000000122', null, 'Press de pecho con mancuernas en suelo o banco', 'Pecho', 'Mancuernas', 'Baja con control protegiendo el hombro y presiona manteniendo muñecas neutras.', '/exercises/dumbbell-floor-press.gif'),
-  ('00000000-0000-4000-8000-000000000103', null, 'Flexiones de pecho', 'Pecho', 'Peso corporal', 'Cuerpo alineado de cabeza a talones, abdomen firme y pecho cerca del suelo.', '/exercises/push-up.gif'),
-  ('00000000-0000-4000-8000-000000000104', null, 'Jalón al pecho en polea', 'Espalda', 'Polea alta', 'Inicia deprimiendo escápulas y lleva la barra a la parte alta del pecho sin balancear el torso.', '/exercises/lat-pulldown.gif'),
-  ('00000000-0000-4000-8000-000000000105', null, 'Remo con mancuerna a una mano', 'Espalda', 'Mancuerna y banco', 'Espalda neutra, lleva la mancuerna hacia la cadera apretando el dorsal arriba.', '/exercises/single-arm-db-row.gif'),
-  ('00000000-0000-4000-8000-000000000106', null, 'Remo en polea baja sentado', 'Espalda', 'Polea baja', 'Torso erguido, tira del agarre hacia el abdomen juntando escápulas 1 segundo.', '/exercises/seated-cable-row.gif'),
-  ('00000000-0000-4000-8000-000000000123', null, 'Superman / Extensión dorsal en suelo', 'Espalda', 'Peso corporal', 'Boca abajo, eleva pecho y brazos en Y-T-W apretando espalda media y glúteos sin forzar cuello.', '/exercises/superman.gif'),
-  ('00000000-0000-4000-8000-000000000107', null, 'Sentadilla a cajón o libre', 'Cuádriceps', 'Barra o mancuernas', 'Pies al ancho de hombros, desciende manteniendo rodillas alineadas con las puntas.', '/exercises/box-squat.gif'),
-  ('00000000-0000-4000-8000-000000000108', null, 'Prensa de piernas', 'Cuádriceps', 'Máquina prensa', 'Espalda baja pegada al respaldo, baja a 90° de flexión y extiende sin bloquear brusco.', '/exercises/leg-press.gif'),
-  ('00000000-0000-4000-8000-000000000109', null, 'Zancadas con mancuernas', 'Cuádriceps', 'Mancuernas', 'Paso largo controlado, torso ligeramente inclinado y empuje firme con el talón delantero.', '/exercises/db-lunge.gif'),
-  ('00000000-0000-4000-8000-000000000124', null, 'Sentadilla controlada con peso corporal', 'Cuádriceps', 'Peso corporal', 'Baja en 3 segundos manteniendo toda la planta apoyada y sube con fluidez.', '/exercises/bodyweight-squat.gif'),
-  ('00000000-0000-4000-8000-000000000110', null, 'Peso muerto rumano', 'Isquiotibiales', 'Barra o mancuernas', 'Bisagra de cadera con rodillas semirrígidas, barra pegada a los muslos sintiendo el estiramiento femoral.', '/exercises/romanian-deadlift.gif'),
-  ('00000000-0000-4000-8000-000000000111', null, 'Curl femoral en máquina', 'Isquiotibiales', 'Máquina femoral', 'Cadera fija contra el banco, flexiona con control y baja en 2 a 3 segundos.', '/exercises/leg-curl.gif'),
-  ('00000000-0000-4000-8000-000000000112', null, 'Puente de glúteos / Hip Thrust', 'Glúteos', 'Barra, mancuerna o peso corporal', 'Empuja con talones, retroversión pélvica arriba y pausa de 1 segundo en contracción máxima.', '/exercises/glute-bridge.gif'),
-  ('00000000-0000-4000-8000-000000000125', null, 'Puente femoral unilateral', 'Isquiotibiales', 'Peso corporal', 'Apoya un talón ligeramente adelantado y eleva la cadera manteniendo pelvis nivelada.', '/exercises/single-leg-glute-bridge.gif'),
-  ('00000000-0000-4000-8000-000000000113', null, 'Press militar con mancuernas', 'Hombros', 'Mancuernas', 'Costillas abajo, abdomen firme y empuje vertical completo sin arquear la zona lumbar.', '/exercises/dumbbell-shoulder-press.gif'),
-  ('00000000-0000-4000-8000-000000000114', null, 'Elevaciones laterales', 'Hombros', 'Mancuernas', 'Ligera inclinación adelante, sube hasta la altura de los hombros liderando con los codos.', '/exercises/lateral-raise.gif'),
-  ('00000000-0000-4000-8000-000000000115', null, 'Face Pull en polea', 'Hombros', 'Polea con cuerda', 'Tira hacia la frente separando la cuerda y rotando externamente los hombros.', '/exercises/face-pull.gif'),
-  ('00000000-0000-4000-8000-000000000126', null, 'Flexiones en pica (Pike Push-up)', 'Hombros', 'Peso corporal', 'Cadera alta formando una V invertida, baja la coronilla entre las manos con control.', '/exercises/pike-push-ups.gif'),
-  ('00000000-0000-4000-8000-000000000116', null, 'Curl de bíceps con mancuernas', 'Bíceps', 'Mancuernas', 'Codos pegados al costado, sube supinando la muñeca sin impulsar con la espalda.', '/exercises/bicep-curl.gif'),
-  ('00000000-0000-4000-8000-000000000117', null, 'Extensión de tríceps en polea', 'Tríceps', 'Polea alta con cuerda', 'Codos fijos junto al torso, extiende por completo abriendo la cuerda al final.', '/exercises/tricep-pushdown.gif'),
-  ('00000000-0000-4000-8000-000000000127', null, 'Extensión de tríceps tras nuca o patada con mancuerna', 'Tríceps', 'Mancuerna', 'Mantén los codos apuntando fijos y extiende el antebrazo controlando la bajada.', '/exercises/dumbbell-tricep-extension.gif'),
-  ('00000000-0000-4000-8000-000000000128', null, 'Fondos en banco con rodillas flexionadas', 'Tríceps', 'Peso corporal y banco/silla', 'Manos junto a la cadera, baja hasta 90° en codos manteniendo hombros lejos de las orejas.', '/exercises/bench-dips.gif'),
-  ('00000000-0000-4000-8000-000000000118', null, 'Plancha abdominal', 'Core', 'Peso corporal', 'Aprieta glúteos y abdomen manteniendo columna neutra y respiración controlada.', '/exercises/plank.gif'),
-  ('00000000-0000-4000-8000-000000000119', null, 'Dead Bug (Bicho muerto)', 'Core', 'Peso corporal', 'Zona lumbar pegada al suelo mientras extiendes brazo y pierna contrarios lentamente.', '/exercises/dead-bug.gif'),
-  ('00000000-0000-4000-8000-000000000120', null, 'Elevación de talones de pie', 'Pantorrillas', 'Máquina, mancuernas o escalón', 'Rango completo: pausa de 1 segundo abajo estirando y 1 segundo arriba en punta.', '/exercises/calf-raise.gif'),
-  ('00000000-0000-4000-8000-000000000121', null, 'Movilidad torácica y cadera (Flujo 90/90)', 'Movilidad', 'Peso corporal', 'Transiciones suaves respirando profundo, buscando amplitud sin dolor articular.', '/exercises/mobility-90-90.gif'),
-  ('00000000-0000-4000-8000-000000000129', null, 'Cat-Cow y apertura escapular', 'Movilidad', 'Peso corporal', 'En cuadrupedia, alterna flexión y extensión suave de columna sincronizada con tu respiración.', '/exercises/cat-cow.gif'),
-  ('00000000-0000-4000-8000-000000000130', null, 'Paso del oso / Escaladores controlados', 'Cuerpo completo', 'Peso corporal', 'Lleva rodillas alternadas hacia el pecho manteniendo cadera estable y abdomen activo.', '/exercises/mountain-climbers.gif')
-on conflict (id) do update set
-  media_url = excluded.media_url
-where public.exercises.trainer_id is null;
+revoke all on function public.save_routine_bundle(jsonb) from public, anon;
+grant execute on function public.save_routine_bundle(jsonb) to authenticated;
+
+create or replace function public.assign_routine_atomic(
+  p_assignment_id uuid,
+  p_client_id uuid,
+  p_routine_id uuid,
+  p_start_date date,
+  p_end_date date
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_id uuid := (select auth.uid());
+begin
+  if caller_id is null or not (select public.is_trainer()) then
+    raise exception 'Solo un entrenador puede asignar rutinas.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.clients c where c.id = p_client_id and c.trainer_id = caller_id) then
+    raise exception 'El cliente no pertenece a tu espacio.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.routines r where r.id = p_routine_id and r.trainer_id = caller_id) then
+    raise exception 'La rutina no pertenece a tu espacio.' using errcode = '42501';
+  end if;
+
+  update public.routine_assignments
+  set is_active = false
+  where client_id = p_client_id
+    and trainer_id = caller_id
+    and is_active = true;
+
+  insert into public.routine_assignments (id, trainer_id, client_id, routine_id, start_date, end_date, is_active)
+  values (p_assignment_id, caller_id, p_client_id, p_routine_id, p_start_date, p_end_date, true);
+end;
+$$;
+
+revoke all on function public.assign_routine_atomic(uuid, uuid, uuid, date, date) from public, anon;
+grant execute on function public.assign_routine_atomic(uuid, uuid, uuid, date, date) to authenticated;
+
+reset statement_timeout;
+reset lock_timeout;

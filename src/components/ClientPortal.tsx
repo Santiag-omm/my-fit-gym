@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Activity, ArrowRight, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Dumbbell, ExternalLink, Flame, Play, Sparkles, Target } from 'lucide-react'
+import { Activity, ArrowRight, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Dumbbell, ExternalLink, Flame, History, Play, Sparkles, Target } from 'lucide-react'
 import type { Assignment, Client, Routine, RoutineDay, RoutineExercise, WorkoutEntry, WorkoutLog } from '../types'
 import { Avatar, Button, EmptyState, Modal } from './ui'
 import { WorkoutLogDetailModal, WorkoutModal } from './WorkoutModal'
@@ -26,6 +26,7 @@ export function ClientPortal({
     [client?.goal, client?.level],
   )
   const [portalMode, setPortalMode] = useState<'assigned' | 'basic'>('assigned')
+  const [mobileSection, setMobileSection] = useState<'workout' | 'history' | 'progress'>('workout')
   const [selectedBasicId, setSelectedBasicId] = useState('')
   const [selectedDayId, setSelectedDayId] = useState('')
   const [showWorkout, setShowWorkout] = useState(false)
@@ -55,7 +56,7 @@ export function ClientPortal({
     const date = new Date()
     date.setDate(date.getDate() - (6 - index))
     const count = clientLogs.filter((log) => new Date(log.completedAt).toDateString() === date.toDateString()).length
-    return { day: date.toLocaleDateString('es-ES', { weekday: 'narrow' }), count, today: index === 6 }
+    return { day: date.toLocaleDateString('es-ES', { weekday: 'short' }).slice(0, 2).toUpperCase(), count, today: index === 6 }
   })
 
   const complete = async (comments: string, entries: WorkoutEntry[]) => {
@@ -93,7 +94,7 @@ export function ClientPortal({
 
     <section className="client-motivation">
       <div className="motivation-copy">
-        <span className="motivation-kicker"><Sparkles size={14} /> {showingBasic ? 'RUTINA BÁSICA RECOMENDADA' : 'TU PLAN PERSONALIZADO'}</span>
+        <span className="motivation-kicker"><Sparkles size={15} /> {showingBasic ? 'RUTINA BÁSICA RECOMENDADA' : 'TU PLAN PERSONALIZADO'}</span>
         <h2>{client.goal || 'Tu progreso, a tu ritmo.'}</h2>
         <p>{displayedRoutine ? `${displayedRoutine.name} · ${displayedRoutine.durationWeeks} semanas` : 'Constancia antes que perfección. Vamos paso a paso.'}</p>
         <div className="motivation-progress">
@@ -103,24 +104,37 @@ export function ClientPortal({
         </div>
       </div>
       <div className="motivation-stats">
-        <div><span className="stat-icon"><Flame size={17} /></span><strong>{routineLogs.length}</strong><small>sesiones del plan</small></div>
+        <div><span className="stat-icon"><Flame size={18} /></span><strong>{routineLogs.length}</strong><small>sesiones del plan</small></div>
         <span className="motivation-divider" />
-        <div><span className="stat-icon"><Target size={17} /></span><strong>{days.length}</strong><small>días por ciclo</small></div>
+        <div><span className="stat-icon"><Target size={18} /></span><strong>{days.length}</strong><small>días por ciclo</small></div>
       </div>
       <span className="motivation-decoration">✳</span>
     </section>
 
+    {/* Pestañas rápidas exclusivas para celular */}
+    <div className="client-mobile-tabs" role="tablist" aria-label="Secciones de tu entrenamiento">
+      <button type="button" role="tab" aria-selected={mobileSection === 'workout'} className={mobileSection === 'workout' ? 'active' : ''} onClick={() => setMobileSection('workout')}>
+        <Dumbbell size={17} /> <span>Rutina</span>
+      </button>
+      <button type="button" role="tab" aria-selected={mobileSection === 'history'} className={mobileSection === 'history' ? 'active' : ''} onClick={() => setMobileSection('history')}>
+        <History size={17} /> <span>Historial ({clientLogs.length})</span>
+      </button>
+      <button type="button" role="tab" aria-selected={mobileSection === 'progress'} className={mobileSection === 'progress' ? 'active' : ''} onClick={() => setMobileSection('progress')}>
+        <Activity size={17} /> <span>Constancia</span>
+      </button>
+    </div>
+
     <section className="portal-content-grid">
-      <div className="portal-routine-column">
+      <div className={`portal-routine-column ${mobileSection !== 'workout' ? 'mobile-hidden-panel' : ''}`}>
         <div className="portal-section-heading">
           <div>
             <h2>{showingBasic ? 'Biblioteca de rutinas básicas' : 'Tu rutina asignada'}</h2>
-            <p>{hasAssignedRoutine ? 'Alterna entre tu plan personalizado y las rutinas básicas de apoyo.' : 'Elige una rutina básica lista para empezar hoy mismo.'}</p>
+            <p>{hasAssignedRoutine ? 'Alterna entre tu plan personalizado y las rutinas básicas.' : 'Elige una rutina básica lista para empezar hoy mismo.'}</p>
           </div>
           {hasAssignedRoutine ? (
             <div className="filter-tabs">
               <button type="button" className={!showingBasic ? 'selected' : ''} onClick={() => { setPortalMode('assigned'); setSelectedDayId('') }}>Mi plan</button>
-              <button type="button" className={showingBasic ? 'selected' : ''} onClick={() => { setPortalMode('basic'); setSelectedDayId('') }}><BookOpen size={12} /> Básicas</button>
+              <button type="button" className={showingBasic ? 'selected' : ''} onClick={() => { setPortalMode('basic'); setSelectedDayId('') }}><BookOpen size={14} /> Básicas</button>
             </div>
           ) : (
             displayedRoutine && <span className="routine-cycle">{displayedRoutine.durationWeeks} SEMANAS</span>
@@ -161,7 +175,7 @@ export function ClientPortal({
                 const selected = (selectedDay?.id ?? '') === day.id
                 return (
                   <button className={`day-selector-item ${selected ? 'selected' : ''} ${completed ? 'completed' : ''}`} key={day.id} onClick={() => setSelectedDayId(day.id)}>
-                    <span className="day-selector-top"><span>{String(day.number).padStart(2, '0')}</span>{completed && <Check size={14} />}</span>
+                    <span className="day-selector-top"><span>DÍA {String(day.number).padStart(2, '0')}</span>{completed && <Check size={16} />}</span>
                     <strong>{day.title}</strong>
                     <small>{day.focus || `${day.exercises.length} ejercicios`}</small>
                   </button>
@@ -174,7 +188,7 @@ export function ClientPortal({
                   <div>
                     <span className="session-kicker"><span /> SESIÓN {String(selectedDay.number).padStart(2, '0')}</span>
                     <h3>{selectedDay.focus || selectedDay.title}</h3>
-                    <p><Dumbbell size={14} /> {selectedDay.exercises.length} ejercicios <span>·</span><Clock3 size={14} /> {Math.round(selectedDay.exercises.reduce((total, move) => total + move.sets * 2 + move.restSeconds * move.sets / 60, 0))} min aprox.</p>
+                    <p><Dumbbell size={15} /> {selectedDay.exercises.length} ejercicios <span>·</span><Clock3 size={15} /> {Math.round(selectedDay.exercises.reduce((total, move) => total + move.sets * 2 + move.restSeconds * move.sets / 60, 0))} min aprox.</p>
                   </div>
                   <span className="workout-day-mark">{String(selectedDay.number).padStart(2, '0')}</span>
                 </div>
@@ -182,32 +196,41 @@ export function ClientPortal({
                   {selectedDay.exercises.map((move, index) => {
                     const gifSrc = resolveExerciseMedia(move.mediaUrl, move.name, move.muscleGroup)
                     return (
-                    <div className="portal-exercise" key={move.id}>
-                      <button type="button" className="portal-media-button" onClick={() => setPreviewMove(move)} aria-label={`Ampliar GIF de ${move.name}`}>
-                        <img className="portal-exercise-media" src={gifSrc} alt={`GIF de ${move.name}`} loading="lazy" />
-                        <span className="gif-badge-mini">GIF</span>
-                      </button>
-                      <span className="exercise-index">{String(index + 1).padStart(2, '0')}</span>
-                      <div className="portal-exercise-name">
-                        <strong>{move.name}</strong>
-                        <span>{move.muscleGroup}{move.equipment ? ` · ${move.equipment}` : ''}</span>
-                        <span className="portal-instruction">{move.instructions}</span>
+                      <div className="portal-exercise" key={move.id}>
+                        <div className="portal-exercise-top">
+                          <button type="button" className="portal-media-button" onClick={() => setPreviewMove(move)} aria-label={`Ampliar GIF de ${move.name}`}>
+                            <img className="portal-exercise-media" src={gifSrc} alt={`GIF de ${move.name}`} loading="lazy" />
+                            <span className="gif-badge-mini">GIF</span>
+                          </button>
+                          <div className="portal-exercise-main">
+                            <div className="portal-exercise-title-row">
+                              <span className="exercise-index">{String(index + 1).padStart(2, '0')}</span>
+                              <strong>{move.name}</strong>
+                            </div>
+                            <span className="portal-exercise-sub">{move.muscleGroup}{move.equipment ? ` · ${move.equipment}` : ''}</span>
+                            <div className="mobile-prescription-pills">
+                              <span className="rx-pill rx-pill-primary">{move.sets} × {move.reps}</span>
+                              <span className="rx-pill">Descanso {move.restSeconds}s</span>
+                              {move.suggestedLoad && <span className="rx-pill">{move.suggestedLoad}</span>}
+                            </div>
+                          </div>
+                          <div className="exercise-prescription desktop-only-rx">
+                            <strong>{move.sets} <small>×</small> {move.reps}</strong>
+                            <span>{move.suggestedLoad || 'A elección'} · {move.restSeconds}s</span>
+                            <span>Tempo {move.tempo || 'libre'}</span>
+                          </div>
+                        </div>
+                        <p className="portal-instruction">{move.instructions}</p>
                         <div className="portal-links-row">
-                          <button type="button" className="text-link" onClick={() => setPreviewMove(move)}>Ver GIF ampliado</button>
-                          {safeHttpUrl(move.videoUrl) && <a className="portal-video-link" href={safeHttpUrl(move.videoUrl)} target="_blank" rel="noreferrer">Ver video <ExternalLink size={12} /></a>}
+                          <button type="button" className="text-link" onClick={() => setPreviewMove(move)}>Ver demostración grande</button>
+                          {safeHttpUrl(move.videoUrl) && <a className="portal-video-link" href={safeHttpUrl(move.videoUrl)} target="_blank" rel="noreferrer">Ver video <ExternalLink size={14} /></a>}
                         </div>
                       </div>
-                      <div className="exercise-prescription">
-                        <strong>{move.sets} <small>×</small> {move.reps}</strong>
-                        <span>{move.suggestedLoad || 'A elección'} · {move.restSeconds}s</span>
-                        <span>Tempo {move.tempo || 'libre'}</span>
-                      </div>
-                      <ChevronRight size={16} className="exercise-chevron" />
-                    </div>
-                  )})}
+                    )
+                  })}
                 </div>
                 <Button className="start-workout-button" onClick={() => setShowWorkout(true)}>
-                  <Play size={16} fill="currentColor" /> Registrar entrenamiento <ArrowRight size={16} />
+                  <Play size={18} fill="currentColor" /> Registrar entrenamiento <ArrowRight size={18} />
                 </Button>
               </article>
             ) : null}
@@ -216,29 +239,29 @@ export function ClientPortal({
       </div>
 
       <aside className="portal-side-column">
-        <article className="panel progress-panel">
-          <div className="panel-heading"><div><h2>Tu constancia</h2><p>Últimos 7 días</p></div><Activity size={17} className="panel-heading-icon" /></div>
-          <div className="portal-week-chart">{weekData.map((item, index) => <div className="portal-week-day" key={`${item.day}-${index}`}><div className="portal-bar-track"><i className={item.count ? 'has-activity' : ''} style={{ height: item.count ? '100%' : '12%' }} /></div><span className={item.today ? 'today' : ''}>{item.day}</span></div>)}</div>
+        <article className={`panel progress-panel ${mobileSection !== 'progress' ? 'mobile-hidden-panel' : ''}`}>
+          <div className="panel-heading"><div><h2>Tu constancia</h2><p>Últimos 7 días</p></div><Activity size={19} className="panel-heading-icon" /></div>
+          <div className="portal-week-chart">{weekData.map((item, index) => <div className="portal-week-day" key={`${item.day}-${index}`}><div className="portal-bar-track"><i className={item.count ? 'has-activity' : ''} style={{ height: item.count ? '100%' : '14%' }} /></div><span className={item.today ? 'today' : ''}>{item.day}</span></div>)}</div>
           <div className="chart-caption"><span><i /> Sesiones registradas</span><strong>{clientLogs.length} <small>en total</small></strong></div>
         </article>
-        <article className="panel history-panel">
-          <div className="panel-heading"><div><h2>Historial</h2><p>Haz clic para ver tus pesos y series</p></div><span className="history-count">{clientLogs.length}</span></div>
-          {clientLogs.length ? <div className="history-list">{clientLogs.slice(0, 6).map((log) => {
+        <article className={`panel history-panel ${mobileSection !== 'history' ? 'mobile-hidden-panel' : ''}`}>
+          <div className="panel-heading"><div><h2>Historial</h2><p>Toca una sesión para ver tus pesos y series</p></div><span className="history-count">{clientLogs.length}</span></div>
+          {clientLogs.length ? <div className="history-list">{clientLogs.slice(0, 8).map((log) => {
             const logDay = routine?.days.find((day) => day.id === log.routineDayId)
             return <button type="button" className="history-item history-item-button" key={log.id} onClick={() => setSelectedLog(log)}>
-              <span className="history-check"><CheckCircle2 size={16} /></span>
+              <span className="history-check"><CheckCircle2 size={18} /></span>
               <div>
                 <strong>{log.routineDayFocus || logDay?.focus || log.routineDayTitle || logDay?.title || 'Sesión completada'}</strong>
                 <span>{new Date(log.completedAt).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · {log.entries.length} ejercicios</span>
               </div>
-              <ChevronRight size={15} />
+              <ChevronRight size={18} />
             </button>
           })}</div> : <div className="history-empty"><p>Aquí aparecerá tu historial cuando completes tu primera sesión.</p></div>}
         </article>
-        {client.notes && <article className="coach-note"><span><Sparkles size={15} /></span><div><strong>Una nota para ti</strong><p>{client.notes}</p></div></article>}
+        {client.notes && <article className={`coach-note ${mobileSection === 'history' ? 'mobile-hidden-panel' : ''}`}><span><Sparkles size={17} /></span><div><strong>Nota de tu entrenador</strong><p>{client.notes}</p></div></article>}
       </aside>
     </section>
-    <a className="media-credit" href="https://repdb.co" target="_blank" rel="noreferrer">Exercise data by RepDB (repdb.co)</a>
+
     {error && <div className="portal-error" role="alert">{error}</div>}
     {showWorkout && selectedDay && <WorkoutModal day={selectedDay} onClose={() => setShowWorkout(false)} onSave={complete} />}
     {selectedLog && <WorkoutLogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />}
@@ -248,9 +271,14 @@ export function ClientPortal({
           <div className="gif-modal-stage">
             <img src={resolveExerciseMedia(previewMove.mediaUrl, previewMove.name, previewMove.muscleGroup)} alt={`GIF de ${previewMove.name}`} />
           </div>
+          <div className="mobile-prescription-pills">
+            <span className="rx-pill rx-pill-primary">{previewMove.sets} series × {previewMove.reps}</span>
+            <span className="rx-pill">Descanso {previewMove.restSeconds}s</span>
+            <span className="rx-pill">Tempo {previewMove.tempo || 'libre'}</span>
+          </div>
           <p className="gif-modal-instructions">{previewMove.instructions}</p>
           <div className="form-actions">
-            <Button type="button" variant="secondary" onClick={() => setPreviewMove(null)}>Listo</Button>
+            <Button type="button" variant="secondary" onClick={() => setPreviewMove(null)}>Cerrar</Button>
           </div>
         </div>
       </Modal>

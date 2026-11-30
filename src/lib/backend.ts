@@ -241,8 +241,32 @@ export async function updateRoutineArchive(routineId: string, archived: boolean)
   throwOnError(error)
 }
 
-export async function saveAssignment(assignment: Assignment, trainerId: string) {
-  const { error } = await clientOrThrow().from('routine_assignments').upsert({
+export async function saveAssignment(assignment: Assignment, trainerId: string, hasPreviousActive = false) {
+  const client = clientOrThrow()
+  const rpcResult = await client.rpc('assign_routine_atomic', {
+    p_assignment_id: assignment.id,
+    p_client_id: assignment.clientId,
+    p_routine_id: assignment.routineId,
+    p_start_date: assignment.startDate,
+    p_end_date: assignment.endDate,
+  })
+  if (!rpcResult.error) return
+
+  if (!/assign_routine_atomic|schema cache|function/i.test(rpcResult.error.message)) {
+    throw new Error(rpcResult.error.message)
+  }
+
+  if (hasPreviousActive) {
+    const { error: deactivateError } = await client
+      .from('routine_assignments')
+      .update({ is_active: false })
+      .eq('client_id', assignment.clientId)
+      .eq('trainer_id', trainerId)
+      .eq('is_active', true)
+    throwOnError(deactivateError)
+  }
+
+  const { error: insertError } = await client.from('routine_assignments').insert({
     id: assignment.id,
     trainer_id: trainerId,
     client_id: assignment.clientId,
@@ -251,7 +275,7 @@ export async function saveAssignment(assignment: Assignment, trainerId: string) 
     end_date: assignment.endDate,
     is_active: assignment.active,
   })
-  throwOnError(error)
+  throwOnError(insertError)
 }
 
 export async function saveWorkout(log: WorkoutLog) {

@@ -262,10 +262,9 @@ export default function App() {
 
   const assignRoutine = async (clientId: string, routineId: string, startDate: string, endDate: string) => {
     const assignment: Assignment = { id: makeId('assignment'), clientId, routineId, startDate, endDate, active: true }
-    const previous = data.assignments.filter((item) => item.clientId === clientId && item.active)
+    const hasPreviousActive = data.assignments.some((item) => item.clientId === clientId && item.active)
     if (!user || profile?.role !== 'trainer') throw new Error('Solo un entrenador puede asignar rutinas.')
-    for (const prior of previous) await saveAssignment({ ...prior, active: false }, user.id)
-    await saveAssignment(assignment, user.id)
+    await saveAssignment(assignment, user.id, hasPreviousActive)
     updateWorkspace((current) => ({ ...current, assignments: [...current.assignments.map((item) => item.clientId === clientId && item.active ? { ...item, active: false } : item), assignment] }))
     setToast({ type: 'success', text: 'La rutina quedó asignada con sus fechas.' })
   }
@@ -412,9 +411,10 @@ export default function App() {
     </aside>
     {mobileMenuOpen && <button className="mobile-backdrop" aria-label="Cerrar menú" onClick={() => setMobileMenuOpen(false)} />}
     <div className="main-area">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-menu-button icon-button" aria-label="Abrir menú" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button><span className="breadcrumb-root">Espacio</span><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{title}</span></div><div className="topbar-right">
+      <header className="topbar"><div className="topbar-left">{!clientMode && <button className="mobile-menu-button icon-button" aria-label="Abrir menú" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>}{clientMode && <img className="mobile-client-logo" src="/my-fit-gym-logo.svg" alt="MY FIT GYM" />}<span className="breadcrumb-root">Espacio</span><span className="breadcrumb-slash">/</span><span className="breadcrumb-current">{title}</span></div><div className="topbar-right">
         <span className="secure-tag"><span /> CONECTADO</span>
         <span className="topbar-divider" /><span className="topbar-avatar" aria-label={profileName}><Avatar name={profileName} size="small" /></span>
+        {clientMode && <button className="icon-button mobile-client-logout" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={handleSignOut} disabled={signingOut}><LogOut size={18} /></button>}
       </div></header>
       <main className="content-area">
         {clientMode ? <ClientPortal client={activeClient} assignment={activeAssignment} routine={activeRoutine} logs={data.logs} onComplete={completeWorkout} /> :
