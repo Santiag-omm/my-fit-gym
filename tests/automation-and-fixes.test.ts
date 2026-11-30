@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { addWeeksISO, formatLocalDateISO, localTodayISO } from '../src/lib/date'
 import {
@@ -9,7 +11,7 @@ import {
   resolveExerciseId,
 } from '../src/lib/catalog'
 import { detectSensitivitiesFromNotes, generatePersonalizedRoutine } from '../src/lib/routineGenerator'
-import { safeMediaUrl } from '../src/lib/exerciseMedia'
+import { resolveExerciseMedia, safeMediaUrl } from '../src/lib/exerciseMedia'
 
 describe('Fechas locales (sin desfase UTC)', () => {
   it('formatea fechas usando el calendario local en lugar de UTC', () => {
@@ -27,15 +29,23 @@ describe('Fechas locales (sin desfase UTC)', () => {
 })
 
 describe('Catálogo base y Rutinas Básicas automáticas', () => {
-  it('contiene ejercicios base válidos con medios seguros', () => {
-    expect(BASE_CATALOG_EXERCISES.length).toBeGreaterThanOrEqual(25)
+  it('contiene ejercicios base válidos con archivos GIF existentes en public/exercises', () => {
+    expect(BASE_CATALOG_EXERCISES).toHaveLength(30)
+    const publicDir = path.resolve(__dirname, '..', 'public')
     for (const ex of BASE_CATALOG_EXERCISES) {
       expect(ex.name.length).toBeGreaterThanOrEqual(2)
       expect(ex.instructions.length).toBeGreaterThan(10)
-      if (ex.mediaUrl) {
-        expect(safeMediaUrl(ex.mediaUrl)).toBe(ex.mediaUrl)
-      }
+      expect(ex.mediaUrl).toMatch(/^\/exercises\/[a-z0-9-]+\.gif$/)
+      expect(safeMediaUrl(ex.mediaUrl)).toBe(ex.mediaUrl)
+      const fullPath = path.join(publicDir, ex.mediaUrl.replace(/^\//, ''))
+      expect(fs.existsSync(fullPath)).toBe(true)
     }
+  })
+
+  it('asigna un GIF animado de respaldo incluso si un ejercicio existente no tiene mediaUrl', () => {
+    expect(resolveExerciseMedia('', 'Sentadilla búlgara', 'Cuádriceps')).toBe('/exercises/db-lunge.gif')
+    expect(resolveExerciseMedia('/exercises/bench-press-start.webp', 'Press banca', 'Pecho')).toBe('/exercises/bench-press.gif')
+    expect(resolveExerciseMedia('', 'Ejercicio personalizado raro', 'Espalda')).toBe('/exercises/lat-pulldown.gif')
   })
 
   it('incluye 6 plantillas básicas completas con días secuenciales', () => {

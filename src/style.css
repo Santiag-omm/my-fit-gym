@@ -856,3 +856,66 @@ body, .loading-screen { background: #101012; }
   .heading-actions { width: 100%; }
   .heading-actions .button { flex: 1; }
 }
+
+
+/* GIFs animados de ejercicios y visor ampliado */
+.exercise-media-wrap {
+  width: 100%; position: relative; display: block; padding: 0; margin: 9px 0 10px;
+  border: 1px solid #4a3538; border-radius: 10px; overflow: hidden;
+  background: #dff1fc; cursor: pointer; transition: border-color .16s, transform .16s;
+}
+.exercise-media-wrap:hover { border-color: #d14949; transform: translateY(-1px); }
+.exercise-media-wrap .exercise-media {
+  width: 100%; height: 168px; margin: 0; object-fit: contain; background: #dff1fc; border-radius: 0;
+}
+.gif-badge {
+  position: absolute; top: 7px; left: 7px; padding: 2px 6px;
+  border-radius: 5px; color: #fff; background: rgba(166, 0, 0, .88);
+  font-size: 7px; font-weight: 750; letter-spacing: .6px;
+}
+.gif-zoom-icon {
+  position: absolute; right: 7px; bottom: 7px; width: 22px; height: 22px;
+  display: grid; place-items: center; border-radius: 6px;
+  color: #fff; background: rgba(20, 20, 24, .72);
+}
+
+.portal-media-button {
+  position: relative; padding: 0; border: 1px solid #4d3538; border-radius: 10px;
+  overflow: hidden; background: #dff1fc; cursor: pointer; flex: 0 0 auto;
+}
+.portal-media-button:hover { border-color: #d14949; }
+.portal-media-button .portal-exercise-media {
+  display: block; width: 74px; height: 74px; object-fit: contain; background: #dff1fc; border-radius: 0;
+}
+.gif-badge-mini {
+  position: absolute; right: 3px; bottom: 3px; padding: 1px 4px;
+  border-radius: 3px; color: #fff; background: rgba(166, 0, 0, .88);
+  font-size: 6px; font-weight: 750; letter-spacing: .4px;
+}
+.portal-links-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.gif-modal-stage {
+  width: 100%; display: grid; place-items: center; padding: 12px;
+  border: 1px solid #4c3538; border-radius: 12px; background: #dff1fc;
+}
+.gif-modal-stage img {
+  width: min(100%, 340px); height: auto; aspect-ratio: 1; object-fit: contain; border-radius: 8px;
+}
+.gif-modal-instructions { margin: 0; color: #dcd2d2; font-size: 10px; line-height: 1.55; }
+
+.workout-gif-thumb {
+  width: 48px; height: 48px; flex: 0 0 48px; object-fit: contain;
+  border: 1px solid #4e3638; border-radius: 8px; background: #dff1fc;
+}
+
+.form-gif-preview {
+  display: flex; align-items: center; gap: 11px; padding: 9px 11px;
+  border: 1px solid #493336; border-radius: 9px; background: #221b1d;
+}
+.form-gif-preview img {
+  width: 58px; height: 58px; flex: 0 0 58px; object-fit: contain;
+  border-radius: 7px; background: #dff1fc;
+}
+.form-gif-preview div { display: grid; gap: 3px; }
+.form-gif-preview strong { color: #f0e8e8; font-size: 9.5px; }
+.form-gif-preview span { color: #a89c9c; font-size: 8px; }

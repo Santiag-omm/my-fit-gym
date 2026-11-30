@@ -33,7 +33,7 @@ create table if not exists public.exercises (
   equipment text not null default '',
   instructions text not null,
   video_url text check (video_url is null or video_url ~* '^https?://'),
-  media_url text check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.]webp$'),
+  media_url text check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$'),
   created_at timestamptz not null default now()
 );
 
@@ -66,7 +66,7 @@ create table if not exists public.routine_exercises (
   equipment text not null default '',
   instructions text not null default '',
   video_url text check (video_url is null or video_url ~* '^https?://'),
-  media_url text check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.]webp$'),
+  media_url text check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$'),
   sets integer not null check (sets between 1 and 20),
   reps text not null,
   rest_seconds integer not null default 60 check (rest_seconds >= 0),
@@ -106,6 +106,13 @@ create index if not exists routine_days_routine_id_idx on public.routine_days (r
 create index if not exists routine_exercises_day_id_idx on public.routine_exercises (routine_day_id, sort_order);
 create index if not exists assignments_client_dates_idx on public.routine_assignments (client_id, is_active, start_date, end_date);
 create index if not exists workout_logs_client_completed_idx on public.workout_logs (client_id, completed_at desc);
+
+alter table public.exercises drop constraint if exists exercises_media_url_check;
+alter table public.exercises add constraint exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+alter table public.routine_exercises drop constraint if exists routine_exercises_media_url_check;
+alter table public.routine_exercises add constraint routine_exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
 
 update public.clients set email = lower(trim(email)) where email is not null;
 
@@ -164,6 +171,23 @@ alter table public.routine_exercises enable row level security;
 alter table public.routine_assignments enable row level security;
 alter table public.workout_logs enable row level security;
 
+alter table public.exercises drop constraint if exists exercises_media_url_check;
+alter table public.exercises add constraint exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+
+alter table public.routine_exercises drop constraint if exists routine_exercises_media_url_check;
+alter table public.routine_exercises add constraint routine_exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+
+alter table public.exercises drop constraint if exists exercises_media_url_check;
+alter table public.exercises add constraint exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+
+alter table public.routine_exercises drop constraint if exists routine_exercises_media_url_check;
+alter table public.routine_exercises add constraint routine_exercises_media_url_check
+  check (media_url is null or media_url ~* '^https?://' or media_url ~ '^/exercises/[a-z0-9-]+[.](webp|gif)$') not valid;
+
+drop policy if exists "Profiles are visible to their owner and trainer" on public.profiles;
 create policy "Profiles are visible to their owner and trainer"
 on public.profiles for select to authenticated
 using (
@@ -174,19 +198,23 @@ using (
   )
 );
 
+drop policy if exists "Clients are visible to their trainer or linked client" on public.clients;
 create policy "Clients are visible to their trainer or linked client"
 on public.clients for select to authenticated
 using (trainer_id = (select auth.uid()) or profile_id = (select auth.uid()));
 
+drop policy if exists "Trainers can create their clients" on public.clients;
 create policy "Trainers can create their clients"
 on public.clients for insert to authenticated
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Trainers can update their clients" on public.clients;
 create policy "Trainers can update their clients"
 on public.clients for update to authenticated
 using (trainer_id = (select auth.uid()) and (select public.is_trainer()))
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Exercises are visible to their trainer" on public.exercises;
 create policy "Exercises are visible to their trainer"
 on public.exercises for select to authenticated
 using (
@@ -194,15 +222,18 @@ using (
   or trainer_id = (select auth.uid())
 );
 
+drop policy if exists "Trainers can create exercises" on public.exercises;
 create policy "Trainers can create exercises"
 on public.exercises for insert to authenticated
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Trainers can update their exercises" on public.exercises;
 create policy "Trainers can update their exercises"
 on public.exercises for update to authenticated
 using (trainer_id = (select auth.uid()) and (select public.is_trainer()))
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Trainers and assigned clients can read routines" on public.routines;
 create policy "Trainers and assigned clients can read routines"
 on public.routines for select to authenticated
 using (
@@ -215,15 +246,18 @@ using (
   )
 );
 
+drop policy if exists "Trainers can create routines" on public.routines;
 create policy "Trainers can create routines"
 on public.routines for insert to authenticated
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Trainers can update their routines" on public.routines;
 create policy "Trainers can update their routines"
 on public.routines for update to authenticated
 using (trainer_id = (select auth.uid()) and (select public.is_trainer()))
 with check (trainer_id = (select auth.uid()) and (select public.is_trainer()));
 
+drop policy if exists "Routine days are visible to their trainer and assigned clients" on public.routine_days;
 create policy "Routine days are visible to their trainer and assigned clients"
 on public.routine_days for select to authenticated
 using (
@@ -240,6 +274,7 @@ using (
   )
 );
 
+drop policy if exists "Trainers can create routine days" on public.routine_days;
 create policy "Trainers can create routine days"
 on public.routine_days for insert to authenticated
 with check (exists (
@@ -247,6 +282,7 @@ with check (exists (
   where r.id = routine_days.routine_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Trainers can update routine days" on public.routine_days;
 create policy "Trainers can update routine days"
 on public.routine_days for update to authenticated
 using (exists (
@@ -258,6 +294,7 @@ with check (exists (
   where r.id = routine_days.routine_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Trainers can replace routine days" on public.routine_days;
 create policy "Trainers can replace routine days"
 on public.routine_days for delete to authenticated
 using (exists (
@@ -265,6 +302,7 @@ using (exists (
   where r.id = routine_days.routine_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Routine exercises are visible to their trainer and assigned clients" on public.routine_exercises;
 create policy "Routine exercises are visible to their trainer and assigned clients"
 on public.routine_exercises for select to authenticated
 using (
@@ -282,6 +320,7 @@ using (
   )
 );
 
+drop policy if exists "Trainers can create routine exercises" on public.routine_exercises;
 create policy "Trainers can create routine exercises"
 on public.routine_exercises for insert to authenticated
 with check (exists (
@@ -290,6 +329,7 @@ with check (exists (
   where d.id = routine_exercises.routine_day_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Trainers can update routine exercises" on public.routine_exercises;
 create policy "Trainers can update routine exercises"
 on public.routine_exercises for update to authenticated
 using (exists (
@@ -303,6 +343,7 @@ with check (exists (
   where d.id = routine_exercises.routine_day_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Trainers can replace routine exercises" on public.routine_exercises;
 create policy "Trainers can replace routine exercises"
 on public.routine_exercises for delete to authenticated
 using (exists (
@@ -311,6 +352,7 @@ using (exists (
   where d.id = routine_exercises.routine_day_id and r.trainer_id = (select auth.uid()) and (select public.is_trainer())
 ));
 
+drop policy if exists "Assignments are visible to their trainer or linked client" on public.routine_assignments;
 create policy "Assignments are visible to their trainer or linked client"
 on public.routine_assignments for select to authenticated
 using (
@@ -321,6 +363,7 @@ using (
   )
 );
 
+drop policy if exists "Trainers can assign routines to their own clients" on public.routine_assignments;
 create policy "Trainers can assign routines to their own clients"
 on public.routine_assignments for insert to authenticated
 with check (
@@ -336,6 +379,7 @@ with check (
   )
 );
 
+drop policy if exists "Trainers can update their assignments" on public.routine_assignments;
 create policy "Trainers can update their assignments"
 on public.routine_assignments for update to authenticated
 using (trainer_id = (select auth.uid()) and (select public.is_trainer()))
@@ -352,6 +396,7 @@ with check (
   )
 );
 
+drop policy if exists "Workout logs are visible to their client and trainer" on public.workout_logs;
 create policy "Workout logs are visible to their client and trainer"
 on public.workout_logs for select to authenticated
 using (exists (
@@ -360,6 +405,7 @@ using (exists (
     and (c.profile_id = (select auth.uid()) or c.trainer_id = (select auth.uid()))
 ));
 
+drop policy if exists "Clients can register their own workouts" on public.workout_logs;
 create policy "Clients can register their own workouts"
 on public.workout_logs for insert to authenticated
 with check (exists (

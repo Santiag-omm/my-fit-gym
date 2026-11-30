@@ -48,9 +48,9 @@ export function LoginView({ onSignIn, loading, error, configured }: {
         {result !== null && <div className="visitor-results" role="status"><h3>Tu IMC aproximado: {result.toFixed(1)}</h3>
           <p>El IMC no mide composición corporal ni determina qué ejercicios son seguros para ti. Estas opciones son generales, no una rutina personalizada. Consulta a un profesional si tienes lesiones, dolor o alguna condición de salud; detente si aparece dolor.</p>
           <div className="visitor-exercises">{[
-            { name: 'Sentadilla a una silla', image: 'box-squat-start.webp', detail: 'Siéntate y levántate de una silla estable, con control.' },
-            { name: 'Puente de glúteos', image: 'glute-bridge-start.webp', detail: 'Boca arriba, eleva la cadera suavemente sin arquear la espalda.' },
-            { name: 'Plancha', image: 'plank-main.webp', detail: 'Mantén el cuerpo alineado; apoya las rodillas si lo necesitas.' },
+            { name: 'Sentadilla a una silla', image: 'box-squat.gif', detail: 'Siéntate y levántate de una silla estable, con control.' },
+            { name: 'Puente de glúteos', image: 'glute-bridge.gif', detail: 'Boca arriba, eleva la cadera suavemente sin arquear la espalda.' },
+            { name: 'Plancha', image: 'plank.gif', detail: 'Mantén el cuerpo alineado; apoya las rodillas si lo necesitas.' },
           ].map((exercise) => <article key={exercise.name}><img src={`/exercises/${exercise.image}`} alt={exercise.name} /><div><strong>{exercise.name}</strong><p>{exercise.detail}</p></div></article>)}</div>
           <a href="https://repdb.co" target="_blank" rel="noreferrer">Exercise data by RepDB (repdb.co)</a>
         </div>}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarDays, CheckCircle2, Clock3, Dumbbell, MessageSquare, Minus, Plus, Timer } from 'lucide-react'
 import type { RoutineDay, WorkoutEntry, WorkoutLog, WorkoutSetEntry } from '../types'
+import { resolveExerciseMedia } from '../lib/exerciseMedia'
 import { Button, Field, FormActions, Modal } from './ui'
 
 export function WorkoutModal({
@@ -98,8 +99,10 @@ export function WorkoutModal({
       <div className="workout-welcome"><span><CheckCircle2 size={18} /></span><div><strong>Ya hiciste lo más difícil: empezar.</strong><p>Registra peso y repeticiones serie por serie.</p></div></div>
       <div className="workout-exercises">{day.exercises.map((move, moveIndex) => {
         const sets = setMap[moveIndex] ?? []
+        const gifSrc = resolveExerciseMedia(move.mediaUrl, move.name, move.muscleGroup)
         return <article className="workout-exercise" key={move.id}>
           <div className="workout-exercise-head">
+            <img className="workout-gif-thumb" src={gifSrc} alt={`GIF de ${move.name}`} loading="lazy" />
             <span className="workout-index">{String(moveIndex + 1).padStart(2, '0')}</span>
             <div><strong>{move.name}</strong><span>Meta: {move.sets} series · {move.reps} reps</span></div>
             <span className="workout-muscle">{move.muscleGroup}</span>

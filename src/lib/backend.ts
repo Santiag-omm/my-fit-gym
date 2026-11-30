@@ -172,7 +172,8 @@ export async function saveClient(clientData: Client, trainerId: string) {
 }
 
 export async function saveExercise(exercise: Exercise, trainerId: string) {
-  const { error } = await clientOrThrow().from('exercises').upsert({
+  const client = clientOrThrow()
+  const row = {
     id: exercise.id,
     trainer_id: trainerId,
     name: exercise.name,
@@ -181,12 +182,19 @@ export async function saveExercise(exercise: Exercise, trainerId: string) {
     instructions: exercise.instructions,
     video_url: exercise.videoUrl || null,
     media_url: exercise.mediaUrl || null,
-  })
+  }
+  const { error } = await client.from('exercises').upsert(row)
+  if (error && /media_url_check/i.test(error.message)) {
+    const retry = await client.from('exercises').upsert({ ...row, media_url: null })
+    throwOnError(retry.error)
+    return
+  }
   throwOnError(error)
 }
 
 export async function saveExercises(exercises: Exercise[], trainerId: string) {
   if (!exercises.length) return
+  const client = clientOrThrow()
   const payload = exercises.map((exercise) => ({
     id: exercise.id,
     trainer_id: trainerId,
@@ -197,12 +205,34 @@ export async function saveExercises(exercises: Exercise[], trainerId: string) {
     video_url: exercise.videoUrl || null,
     media_url: exercise.mediaUrl || null,
   }))
-  const { error } = await clientOrThrow().from('exercises').upsert(payload)
+  const { error } = await client.from('exercises').upsert(payload)
+  if (error && /media_url_check/i.test(error.message)) {
+    const fallbackPayload = payload.map((item) => ({ ...item, media_url: null }))
+    const retry = await client.from('exercises').upsert(fallbackPayload)
+    throwOnError(retry.error)
+    return
+  }
   throwOnError(error)
 }
 
 export async function saveRoutine(routine: Routine) {
-  const { error } = await clientOrThrow().rpc('save_routine_bundle', { p_routine: routine })
+  const client = clientOrThrow()
+  const { error } = await client.rpc('save_routine_bundle', { p_routine: routine })
+  if (error && /media_url_check/i.test(error.message)) {
+    const stripped: Routine = {
+      ...routine,
+      days: routine.days.map((day) => ({
+        ...day,
+        exercises: day.exercises.map((move) => ({
+          ...move,
+          mediaUrl: move.mediaUrl.endsWith('.gif') ? '' : move.mediaUrl,
+        })),
+      })),
+    }
+    const retry = await client.rpc('save_routine_bundle', { p_routine: stripped })
+    throwOnError(retry.error)
+    return
+  }
   throwOnError(error)
 }
 

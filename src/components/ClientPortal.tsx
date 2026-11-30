@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Activity, ArrowRight, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Dumbbell, ExternalLink, Flame, Play, Sparkles, Target } from 'lucide-react'
-import type { Assignment, Client, Routine, RoutineDay, WorkoutEntry, WorkoutLog } from '../types'
-import { Avatar, Button, EmptyState } from './ui'
+import type { Assignment, Client, Routine, RoutineDay, RoutineExercise, WorkoutEntry, WorkoutLog } from '../types'
+import { Avatar, Button, EmptyState, Modal } from './ui'
 import { WorkoutLogDetailModal, WorkoutModal } from './WorkoutModal'
 import { safeHttpUrl } from '../lib/url'
-import { safeMediaUrl } from '../lib/exerciseMedia'
+import { resolveExerciseMedia } from '../lib/exerciseMedia'
 import { BASIC_ROUTINE_TEMPLATES, getRecommendedBasicRoutine } from '../lib/catalog'
 
 export function ClientPortal({
@@ -30,6 +30,7 @@ export function ClientPortal({
   const [selectedDayId, setSelectedDayId] = useState('')
   const [showWorkout, setShowWorkout] = useState(false)
   const [selectedLog, setSelectedLog] = useState<WorkoutLog | null>(null)
+  const [previewMove, setPreviewMove] = useState<RoutineExercise | null>(null)
   const [error, setError] = useState('')
 
   const showingBasic = !hasAssignedRoutine || portalMode === 'basic'
@@ -178,15 +179,23 @@ export function ClientPortal({
                   <span className="workout-day-mark">{String(selectedDay.number).padStart(2, '0')}</span>
                 </div>
                 <div className="portal-exercise-list">
-                  {selectedDay.exercises.map((move, index) => (
+                  {selectedDay.exercises.map((move, index) => {
+                    const gifSrc = resolveExerciseMedia(move.mediaUrl, move.name, move.muscleGroup)
+                    return (
                     <div className="portal-exercise" key={move.id}>
-                      {safeMediaUrl(move.mediaUrl) && <img className="portal-exercise-media" src={safeMediaUrl(move.mediaUrl)} alt={`Demostración de ${move.name}`} />}
+                      <button type="button" className="portal-media-button" onClick={() => setPreviewMove(move)} aria-label={`Ampliar GIF de ${move.name}`}>
+                        <img className="portal-exercise-media" src={gifSrc} alt={`GIF de ${move.name}`} loading="lazy" />
+                        <span className="gif-badge-mini">GIF</span>
+                      </button>
                       <span className="exercise-index">{String(index + 1).padStart(2, '0')}</span>
                       <div className="portal-exercise-name">
                         <strong>{move.name}</strong>
                         <span>{move.muscleGroup}{move.equipment ? ` · ${move.equipment}` : ''}</span>
                         <span className="portal-instruction">{move.instructions}</span>
-                        {safeHttpUrl(move.videoUrl) && <a className="portal-video-link" href={safeHttpUrl(move.videoUrl)} target="_blank" rel="noreferrer">Ver demostración <ExternalLink size={12} /></a>}
+                        <div className="portal-links-row">
+                          <button type="button" className="text-link" onClick={() => setPreviewMove(move)}>Ver GIF ampliado</button>
+                          {safeHttpUrl(move.videoUrl) && <a className="portal-video-link" href={safeHttpUrl(move.videoUrl)} target="_blank" rel="noreferrer">Ver video <ExternalLink size={12} /></a>}
+                        </div>
                       </div>
                       <div className="exercise-prescription">
                         <strong>{move.sets} <small>×</small> {move.reps}</strong>
@@ -195,7 +204,7 @@ export function ClientPortal({
                       </div>
                       <ChevronRight size={16} className="exercise-chevron" />
                     </div>
-                  ))}
+                  )})}
                 </div>
                 <Button className="start-workout-button" onClick={() => setShowWorkout(true)}>
                   <Play size={16} fill="currentColor" /> Registrar entrenamiento <ArrowRight size={16} />
@@ -233,5 +242,18 @@ export function ClientPortal({
     {error && <div className="portal-error" role="alert">{error}</div>}
     {showWorkout && selectedDay && <WorkoutModal day={selectedDay} onClose={() => setShowWorkout(false)} onSave={complete} />}
     {selectedLog && <WorkoutLogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />}
+    {previewMove && (
+      <Modal title={previewMove.name} description={`${previewMove.muscleGroup} · ${previewMove.sets} × ${previewMove.reps}`} onClose={() => setPreviewMove(null)}>
+        <div className="stack-form">
+          <div className="gif-modal-stage">
+            <img src={resolveExerciseMedia(previewMove.mediaUrl, previewMove.name, previewMove.muscleGroup)} alt={`GIF de ${previewMove.name}`} />
+          </div>
+          <p className="gif-modal-instructions">{previewMove.instructions}</p>
+          <div className="form-actions">
+            <Button type="button" variant="secondary" onClick={() => setPreviewMove(null)}>Listo</Button>
+          </div>
+        </div>
+      </Modal>
+    )}
   </div>
 }
