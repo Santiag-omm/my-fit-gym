@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Activity, ArrowRight, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Dumbbell, ExternalLink, Flame, History, Play, Sparkles, Target } from 'lucide-react'
+import { Activity, ArrowRight, Award, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Dumbbell, ExternalLink, Flame, History, Lock, Play, Sparkles, Target } from 'lucide-react'
 import type { Assignment, Client, Routine, RoutineDay, RoutineExercise, WorkoutEntry, WorkoutLog } from '../types'
 import { Avatar, Button, EmptyState, Modal } from './ui'
 import { WorkoutLogDetailModal, WorkoutModal } from './WorkoutModal'
@@ -20,7 +20,9 @@ export function ClientPortal({
   logs: WorkoutLog[]
   onComplete: (day: RoutineDay, comments: string, entries: WorkoutEntry[], sourceRoutine: Routine, isBasicTemplate: boolean) => Promise<void>
 }) {
-  const hasAssignedRoutine = Boolean(routine && assignment)
+  const isBasicPlan = client?.membership === 'basica'
+  const isPremiumPlus = client?.membership === 'premium_plus'
+  const hasAssignedRoutine = Boolean(!isBasicPlan && routine && assignment)
   const recommendedBasic = useMemo(
     () => getRecommendedBasicRoutine(client?.goal ?? '', client?.level ?? 'Principiante'),
     [client?.goal, client?.level],
@@ -34,7 +36,7 @@ export function ClientPortal({
   const [previewMove, setPreviewMove] = useState<RoutineExercise | null>(null)
   const [error, setError] = useState('')
 
-  const showingBasic = !hasAssignedRoutine || portalMode === 'basic'
+  const showingBasic = isBasicPlan || !hasAssignedRoutine || portalMode === 'basic'
   const activeBasicTemplate = BASIC_ROUTINE_TEMPLATES.find((tpl) => tpl.id === selectedBasicId) ?? recommendedBasic
   const displayedRoutine: Routine | undefined = showingBasic ? activeBasicTemplate : routine
   const days = displayedRoutine?.days ?? []
@@ -58,6 +60,28 @@ export function ClientPortal({
     const count = clientLogs.filter((log) => new Date(log.completedAt).toDateString() === date.toDateString()).length
     return { day: date.toLocaleDateString('es-ES', { weekday: 'short' }).slice(0, 2).toUpperCase(), count, today: index === 6 }
   })
+
+  const premiumStats = useMemo(() => {
+    let totalSets = 0
+    let totalVolumeKg = 0
+    for (const log of clientLogs) {
+      for (const entry of log.entries) {
+        if (entry.sets?.length) {
+          totalSets += entry.sets.length
+          for (const s of entry.sets) {
+            const w = Number(s.weight) || 0
+            const r = Number(s.reps) || 0
+            totalVolumeKg += w * r
+          }
+        } else {
+          totalSets += 1
+          totalVolumeKg += (Number(entry.weight) || 0) * (Number(entry.reps) || 0)
+        }
+      }
+    }
+    const activeDaysThisWeek = weekData.filter((d) => d.count > 0).length
+    return { totalSets, totalVolumeKg: Math.round(totalVolumeKg), activeDaysThisWeek }
+  }, [clientLogs, weekData])
 
   const complete = async (comments: string, entries: WorkoutEntry[]) => {
     if (!selectedDay || !displayedRoutine) return
@@ -128,14 +152,22 @@ export function ClientPortal({
       <div className={`portal-routine-column ${mobileSection !== 'workout' ? 'mobile-hidden-panel' : ''}`}>
         <div className="portal-section-heading">
           <div>
-            <h2>{showingBasic ? 'Biblioteca de rutinas básicas' : 'Tu rutina asignada'}</h2>
-            <p>{hasAssignedRoutine ? 'Alterna entre tu plan personalizado y las rutinas básicas.' : 'Elige una rutina básica lista para empezar hoy mismo.'}</p>
+            <h2>{showingBasic ? 'Biblioteca de rutinas básicas' : 'Tu rutina personalizada'}</h2>
+            <p>
+              {isBasicPlan
+                ? 'Tu membresía Básica incluye acceso completo a nuestras 6 rutinas generales guiadas con GIF.'
+                : hasAssignedRoutine
+                  ? 'Tu membresía incluye tu plan personalizado y las rutinas básicas de apoyo.'
+                  : 'Mientras tu coach ajusta tu plan personalizado, puedes entrenar con cualquiera de estas rutinas.'}
+            </p>
           </div>
           {hasAssignedRoutine ? (
             <div className="filter-tabs">
               <button type="button" className={!showingBasic ? 'selected' : ''} onClick={() => { setPortalMode('assigned'); setSelectedDayId('') }}>Mi plan</button>
               <button type="button" className={showingBasic ? 'selected' : ''} onClick={() => { setPortalMode('basic'); setSelectedDayId('') }}><BookOpen size={14} /> Básicas</button>
             </div>
+          ) : isBasicPlan ? (
+            <span className="routine-cycle"><Lock size={11} /> PLAN BÁSICA</span>
           ) : (
             displayedRoutine && <span className="routine-cycle">{displayedRoutine.durationWeeks} SEMANAS</span>
           )}
@@ -239,6 +271,23 @@ export function ClientPortal({
       </div>
 
       <aside className="portal-side-column">
+        {isPremiumPlus && (
+          <article className={`panel coach-premium-panel ${mobileSection === 'history' ? 'mobile-hidden-panel' : ''}`}>
+            <div className="coach-premium-heading">
+              <span><Award size={18} /></span>
+              <div>
+                <h2>Seguimiento Premium Plus</h2>
+                <p>Métricas avanzadas para ti y tu coach</p>
+              </div>
+            </div>
+            <div className="coach-metrics">
+              <div><small>Series totales</small><strong>{premiumStats.totalSets}</strong></div>
+              <div><small>Volumen (kg)</small><strong>{premiumStats.totalVolumeKg.toLocaleString('es-MX')}</strong></div>
+              <div><small>Días / sem</small><strong>{premiumStats.activeDaysThisWeek}/7</strong></div>
+            </div>
+            <p>{client.notes || 'Tu entrenador supervisa tus cargas y evolución semana a semana.'}</p>
+          </article>
+        )}
         <article className={`panel progress-panel ${mobileSection !== 'progress' ? 'mobile-hidden-panel' : ''}`}>
           <div className="panel-heading"><div><h2>Tu constancia</h2><p>Últimos 7 días</p></div><Activity size={19} className="panel-heading-icon" /></div>
           <div className="portal-week-chart">{weekData.map((item, index) => <div className="portal-week-day" key={`${item.day}-${index}`}><div className="portal-bar-track"><i className={item.count ? 'has-activity' : ''} style={{ height: item.count ? '100%' : '14%' }} /></div><span className={item.today ? 'today' : ''}>{item.day}</span></div>)}</div>
@@ -258,7 +307,7 @@ export function ClientPortal({
             </button>
           })}</div> : <div className="history-empty"><p>Aquí aparecerá tu historial cuando completes tu primera sesión.</p></div>}
         </article>
-        {client.notes && <article className={`coach-note ${mobileSection === 'history' ? 'mobile-hidden-panel' : ''}`}><span><Sparkles size={17} /></span><div><strong>Nota de tu entrenador</strong><p>{client.notes}</p></div></article>}
+        {client.notes && !isPremiumPlus && !isBasicPlan && <article className={`coach-note ${mobileSection === 'history' ? 'mobile-hidden-panel' : ''}`}><span><Sparkles size={17} /></span><div><strong>Nota de tu entrenador</strong><p>{client.notes}</p></div></article>}
       </aside>
     </section>
 

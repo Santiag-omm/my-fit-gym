@@ -183,11 +183,22 @@ export default function App() {
   }
 
   const saveClientRecord = async (value: Client, autoRoutine?: AutoRoutineChoice) => {
-    const saved = { ...value, id: value.id || makeId('client') }
+    let saved: Client = { ...value, id: value.id || makeId('client') }
     if (!user || profile?.role !== 'trainer') throw new Error('Solo un entrenador puede gestionar clientes.')
     await saveClient(saved, user.id)
 
-    if (!value.id && autoRoutine?.enabled) {
+    let accountNotice = ''
+    if (!value.id && autoRoutine?.createAccountNow && saved.email.trim() && autoRoutine.tempPassword) {
+      try {
+        await createClientAccount(saved.id, autoRoutine.tempPassword)
+        saved = { ...saved, hasAccount: true }
+        accountNotice = ' Acceso temporal creado.'
+      } catch (accountErr) {
+        accountNotice = ` (Cliente guardado; revisa «Crear acceso»: ${accountErr instanceof Error ? accountErr.message : 'error en función'})`
+      }
+    }
+
+    if (!value.id && autoRoutine?.enabled && saved.membership !== 'basica') {
       const { routine } = generatePersonalizedRoutine({
         clientName: saved.name,
         goal: saved.goal,
@@ -206,19 +217,19 @@ export default function App() {
         endDate: addWeeksISO(saved.startDate || localTodayISO(), routine.durationWeeks),
         active: true,
       }
-      await saveAssignment(assignment, user.id)
+      await saveAssignment(assignment, user.id, false)
       updateWorkspace((current) => ({
         ...current,
         clients: [saved, ...current.clients],
         routines: [routine, ...current.routines],
         assignments: [...current.assignments, assignment],
       }))
-      setToast({ type: 'success', text: 'Cliente creado con su rutina personalizada ya generada y asignada.' })
+      setToast({ type: 'success', text: `Cliente creado con su rutina personalizada asignada.${accountNotice}` })
       return
     }
 
     updateWorkspace((current) => ({ ...current, clients: current.clients.some((client) => client.id === saved.id) ? current.clients.map((client) => client.id === saved.id ? saved : client) : [saved, ...current.clients] }))
-    setToast({ type: 'success', text: value.id ? 'Cliente y membresía actualizados.' : 'Cliente creado. Ahora puedes asignarle un plan o crear su acceso.' })
+    setToast({ type: 'success', text: value.id ? 'Cliente y membresía actualizados.' : `Cliente creado.${accountNotice || ' Puedes crear su acceso con el botón de llave.'}` })
   }
 
   const saveExerciseRecord = async (value: Exercise) => {

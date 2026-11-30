@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { addWeeksISO, localTodayISO } from '../lib/date'
-import type { Client } from '../types'
+import { generateTempPassword } from './ManualAccountModal'
+import type { Client, Membership } from '../types'
 import { Button, Field, FormActions, Modal } from './ui'
 
 export type AutoRoutineChoice = {
   enabled: boolean
   daysPerWeek: number
   equipment: 'gym' | 'dumbbells' | 'bodyweight'
+  createAccountNow?: boolean
+  tempPassword?: string
 }
 
 export function ClientFormModal({
@@ -31,14 +34,23 @@ export function ClientFormModal({
     membership: 'premium',
     membershipStatus: 'active',
   })
-  const [autoRoutine, setAutoRoutine] = useState<AutoRoutineChoice>({
+  const [autoRoutine, setAutoRoutine] = useState<AutoRoutineChoice>(() => ({
     enabled: !client,
     daysPerWeek: 3,
     equipment: 'gym',
-  })
+    createAccountNow: false,
+    tempPassword: generateTempPassword(),
+  }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const update = (key: keyof Client, value: string) => setForm((current) => ({ ...current, [key]: value }))
+
+  const handleMembershipChange = (nextMembership: Membership) => {
+    setForm((current) => ({ ...current, membership: nextMembership }))
+    if (!client) {
+      setAutoRoutine((prev) => ({ ...prev, enabled: nextMembership !== 'basica' }))
+    }
+  }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -70,11 +82,27 @@ export function ClientFormModal({
         {client && <Field label="Estado"><select value={form.status} onChange={(event) => update('status', event.target.value as Client['status'])}><option value="active">Activo</option><option value="inactive">En pausa</option></select></Field>}
       </div>
       <div className="form-grid">
-        <Field label="Mensualidad"><select value={form.membership} onChange={(event) => update('membership', event.target.value)}><option value="basica">Básica · rutinas base</option><option value="premium">Premium · acceso semanal</option><option value="premium_plus">Premium Plus · mensual con coach</option></select></Field>
+        <Field label="Mensualidad"><select value={form.membership} onChange={(event) => handleMembershipChange(event.target.value as Membership)}><option value="basica">Básica · solo rutinas básicas</option><option value="premium">Premium · rutina personalizada</option><option value="premium_plus">Premium Plus · mensual con coach</option></select></Field>
         <Field label="Estado de la membresía"><select value={form.membershipStatus} onChange={(event) => update('membershipStatus', event.target.value)}><option value="active">Activa</option><option value="pending">Pendiente</option><option value="expired">Vencida</option><option value="suspended">Suspendida</option></select></Field>
       </div>
       <Field label="Notas / lesiones / preferencias"><textarea rows={2} value={form.notes} onChange={(event) => update('notes', event.target.value)} placeholder="Ej. molestia en rodilla o lumbar, tiempo disponible..." /></Field>
-      {!client && (
+      {!client && form.email.trim() !== '' && (
+        <div className="auto-routine-box">
+          <label className="checkbox-row">
+            <input type="checkbox" checked={Boolean(autoRoutine.createAccountNow)} onChange={(event) => setAutoRoutine((prev) => ({ ...prev, createAccountNow: event.target.checked }))} />
+            <div>
+              <strong>Crear acceso con contraseña temporal ahora</strong>
+              <span>El cliente deberá cambiarla obligatoriamente en su primer inicio de sesión.</span>
+            </div>
+          </label>
+          {autoRoutine.createAccountNow && (
+            <Field label="Contraseña temporal inicial (mín. 12 caracteres)" hint="Guárdala o cópiala para entregársela al cliente.">
+              <input type="text" minLength={12} maxLength={72} required value={autoRoutine.tempPassword ?? ''} onChange={(event) => setAutoRoutine((prev) => ({ ...prev, tempPassword: event.target.value }))} />
+            </Field>
+          )}
+        </div>
+      )}
+      {!client && form.membership !== 'basica' && (
         <div className="auto-routine-box">
           <label className="checkbox-row">
             <input type="checkbox" checked={autoRoutine.enabled} onChange={(event) => setAutoRoutine((prev) => ({ ...prev, enabled: event.target.checked }))} />
