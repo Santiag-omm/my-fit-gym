@@ -1202,3 +1202,21 @@ body { font-size: 15px; line-height: 1.5; }
 .coach-metrics small { font-size: 12px; }
 .coach-metrics strong { font-size: 18px; }
 .coach-premium-panel > p { font-size: 13.5px; }
+
+
+/* Advertencia de eliminación permanente de usuario */
+.form-actions-split { justify-content: space-between; align-items: center; }
+.form-actions-right { display: flex; align-items: center; gap: 8px; }
+.button-danger:hover { border-color: #d94b4b; background: #591c1f; color: #fff; }
+.danger-warning-box {
+  display: flex; align-items: flex-start; gap: 13px; padding: 15px;
+  border: 1px solid #8a3538; border-radius: 12px;
+  background: linear-gradient(145deg, #3b191b, #241618);
+}
+.danger-warning-icon {
+  width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center;
+  border-radius: 10px; color: #ff8e8e; background: #571f22;
+}
+.danger-warning-box strong { color: #ffe2e2; font-size: 14.5px; }
+.danger-warning-box p { margin: 5px 0 6px; color: #e2c9c9; font-size: 13.5px; }
+.danger-warning-box ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: #f0dada; font-size: 13px; line-height: 1.45; }

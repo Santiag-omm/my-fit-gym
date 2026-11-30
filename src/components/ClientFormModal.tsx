@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AlertTriangle, Trash2 } from 'lucide-react'
 import { addWeeksISO, localTodayISO } from '../lib/date'
 import { generateTempPassword } from './ManualAccountModal'
 import type { Client, Membership } from '../types'
@@ -16,10 +17,12 @@ export function ClientFormModal({
   client,
   onClose,
   onSave,
+  onRequestDelete,
 }: {
   client: Client | null
   onClose: () => void
   onSave: (value: Client, autoRoutine?: AutoRoutineChoice) => Promise<void>
+  onRequestDelete?: (client: Client) => void
 }) {
   const [form, setForm] = useState<Client>(client ?? {
     id: '',
@@ -133,9 +136,74 @@ export function ClientFormModal({
         </div>
       )}
       {error && <div className="inline-error" role="alert">{error}</div>}
-      <FormActions onCancel={onClose} disabled={saving} submitText={saving ? 'Guardando…' : client ? 'Guardar cambios' : 'Añadir cliente'} />
+      <div className="form-actions form-actions-split">
+        {client && onRequestDelete ? (
+          <Button type="button" variant="danger" disabled={saving} onClick={() => { onClose(); onRequestDelete(client) }}>
+            <Trash2 size={15} /> Eliminar usuario
+          </Button>
+        ) : <span />}
+        <div className="form-actions-right">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : client ? 'Guardar cambios' : 'Añadir cliente'}</Button>
+        </div>
+      </div>
     </form>
   </Modal>
+}
+
+export function DeleteClientModal({
+  client,
+  onClose,
+  onConfirm,
+}: {
+  client: Client
+  onClose: () => void
+  onConfirm: (client: Client) => Promise<void>
+}) {
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+
+  const handleConfirm = async () => {
+    setDeleting(true)
+    setError('')
+    try {
+      await onConfirm(client)
+      onClose()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo eliminar el usuario.')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <Modal title="¿Eliminar este usuario?" description={`Acción permanente sobre ${client.name}`} onClose={onClose}>
+      <div className="stack-form modal-form">
+        <div className="danger-warning-box" role="alert">
+          <span className="danger-warning-icon"><AlertTriangle size={22} /></span>
+          <div>
+            <strong>Esta acción no se puede deshacer</strong>
+            <p>Se eliminarán de forma definitiva:</p>
+            <ul>
+              <li>El perfil y membresía de <strong>{client.name}</strong></li>
+              <li>Todas sus rutinas asignadas e historial de entrenamientos</li>
+              {client.hasAccount && <li>Su cuenta de acceso e inicio de sesión ({client.email})</li>}
+            </ul>
+          </div>
+        </div>
+        <p className="field-hint">
+          Si solo deseas bloquear su acceso temporalmente sin borrar su historial, cancela y cambia el estado de su membresía a <strong>Suspendida</strong> o <strong>Vencida</strong>.
+        </p>
+        {error && <div className="inline-error" role="alert">{error}</div>}
+        <div className="form-actions">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={deleting}>Cancelar</Button>
+          <Button type="button" variant="danger" onClick={() => void handleConfirm()} disabled={deleting}>
+            <Trash2 size={15} /> {deleting ? 'Eliminando…' : 'Sí, eliminar permanentemente'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
 }
 
 export function AssignmentModal({

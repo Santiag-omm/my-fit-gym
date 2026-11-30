@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ClipboardList, KeyRound, MoreHorizontal, Plus, Search, UserRound, UserRoundPlus, Users, Wand2 } from 'lucide-react'
+import { ClipboardList, KeyRound, MoreHorizontal, Plus, Search, Trash2, UserRound, UserRoundPlus, Users, Wand2 } from 'lucide-react'
 import type { Client } from '../types'
 import { Avatar, Button, EmptyState } from './ui'
 
@@ -8,6 +8,7 @@ export function ClientsView({
   getRoutineName,
   onAdd,
   onEdit,
+  onDelete,
   onAssign,
   onAutoGenerate,
   onCreateAccount,
@@ -16,6 +17,7 @@ export function ClientsView({
   getRoutineName: (clientId: string) => string
   onAdd: () => void
   onEdit: (client: Client) => void
+  onDelete: (client: Client) => void
   onAssign: (client: Client) => void
   onAutoGenerate: (client: Client) => void
   onCreateAccount: (client: Client) => void
@@ -48,7 +50,7 @@ export function ClientsView({
         <td>{planLabels[client.membership]}<small className="table-meta">{membershipLabels[client.membershipStatus] ?? 'No disponible'}</small></td>
         <td className="date-cell">{new Date(`${client.startDate}T12:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
         <td><span className={`status-badge ${client.status}`}><i />{client.status === 'active' ? 'Activo' : 'En pausa'}</span></td>
-        <td><div className="table-actions"><button title="Autogenerar rutina personalizada" aria-label={`Autogenerar rutina para ${client.name}`} className="icon-button row-action" onClick={() => onAutoGenerate(client)} disabled={client.status !== 'active'}><Wand2 size={15} /></button><button title="Asignar rutina existente" aria-label={`Asignar rutina a ${client.name}`} className="icon-button row-action" onClick={() => onAssign(client)} disabled={client.status !== 'active'}><UserRoundPlus size={16} /></button><button title={client.hasAccount ? 'Cuenta vinculada' : 'Crear acceso'} aria-label={`Crear acceso para ${client.name}`} className="icon-button row-action" onClick={() => onCreateAccount(client)} disabled={!client.email || client.hasAccount}><KeyRound size={16} /></button><button title="Editar cliente" aria-label={`Editar ${client.name}`} className="icon-button row-action" onClick={() => onEdit(client)}><MoreHorizontal size={17} /></button></div></td>
+        <td><div className="table-actions"><button title="Autogenerar rutina personalizada" aria-label={`Autogenerar rutina para ${client.name}`} className="icon-button row-action" onClick={() => onAutoGenerate(client)} disabled={client.status !== 'active'}><Wand2 size={15} /></button><button title="Asignar rutina existente" aria-label={`Asignar rutina a ${client.name}`} className="icon-button row-action" onClick={() => onAssign(client)} disabled={client.status !== 'active'}><UserRoundPlus size={16} /></button><button title={client.hasAccount ? 'Cuenta vinculada' : 'Crear acceso'} aria-label={`Crear acceso para ${client.name}`} className="icon-button row-action" onClick={() => onCreateAccount(client)} disabled={!client.email || client.hasAccount}><KeyRound size={16} /></button><button title="Editar cliente" aria-label={`Editar ${client.name}`} className="icon-button row-action" onClick={() => onEdit(client)}><MoreHorizontal size={17} /></button><button title="Eliminar cliente" aria-label={`Eliminar ${client.name}`} className="icon-button row-action danger-icon" onClick={() => onDelete(client)}><Trash2 size={16} /></button></div></td>
       </tr>)}</tbody></table></div> : <EmptyState icon={<UserRound size={20} />} title={query ? 'No encontramos coincidencias' : 'Todavía no hay clientes'} detail={query ? 'Prueba con otro nombre u objetivo.' : 'Añade a tu primer cliente para comenzar a crear planes.'} action={!query ? <Button onClick={onAdd}><Plus size={16} /> Añadir cliente</Button> : undefined} />}
     </section>
   </div>

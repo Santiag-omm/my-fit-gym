@@ -171,6 +171,21 @@ export async function saveClient(clientData: Client, trainerId: string) {
   throwOnError(error)
 }
 
+export async function deleteClient(clientId: string, trainerId: string) {
+  const client = clientOrThrow()
+  const rpcResult = await client.rpc('delete_client_account', { p_client_id: clientId })
+  if (!rpcResult.error) return
+
+  if (!/delete_client_account|schema cache|function/i.test(rpcResult.error.message)) {
+    throw new Error(rpcResult.error.message)
+  }
+
+  const { error } = await client.from('clients').delete().eq('id', clientId).eq('trainer_id', trainerId)
+  if (error) {
+    throw new Error('Ejecuta la migración supabase/migrations/20261130_routine_templates_and_fixes.sql en el SQL Editor para habilitar el borrado de clientes.')
+  }
+}
+
 export async function saveExercise(exercise: Exercise, trainerId: string) {
   const client = clientOrThrow()
   const row = {

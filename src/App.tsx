@@ -10,7 +10,7 @@ import { getMissingBaseExercises, materializeRoutineTemplate, type BasicRoutineT
 import { generatePersonalizedRoutine } from './lib/routineGenerator'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
-  changeTemporaryPassword, createClientAccount, loadProfile, loadWorkspace,
+  changeTemporaryPassword, createClientAccount, deleteClient, loadProfile, loadWorkspace,
   passwordChangeRequired, saveAssignment, saveClient, saveExercise, saveExercises,
   saveRoutine, saveWorkout, setPassword, signIn, signOut, updateRoutineArchive,
 } from './lib/backend'
@@ -21,7 +21,7 @@ import { ActivateAccount, ChangeTemporaryPassword } from './components/ActivateA
 import { ManualAccountModal } from './components/ManualAccountModal'
 import { DashboardView } from './components/DashboardView'
 import { ClientsView } from './components/ClientsView'
-import { ClientFormModal, AssignmentModal, type AutoRoutineChoice } from './components/ClientFormModal'
+import { ClientFormModal, AssignmentModal, DeleteClientModal, type AutoRoutineChoice } from './components/ClientFormModal'
 import { RoutinesView } from './components/RoutinesView'
 import { RoutineFormModal } from './components/RoutineFormModal'
 import { AutoRoutineModal } from './components/AutoRoutineModal'
@@ -59,6 +59,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [clientModal, setClientModal] = useState<Client | 'new' | null>(null)
+  const [clientToDelete, setClientToDelete] = useState<Client | null>(null)
   const [accountClient, setAccountClient] = useState<Client | null>(null)
   const [exerciseModal, setExerciseModal] = useState<Exercise | 'new' | null>(null)
   const [routineModal, setRoutineModal] = useState<Routine | 'new' | null>(null)
@@ -230,6 +231,18 @@ export default function App() {
 
     updateWorkspace((current) => ({ ...current, clients: current.clients.some((client) => client.id === saved.id) ? current.clients.map((client) => client.id === saved.id ? saved : client) : [saved, ...current.clients] }))
     setToast({ type: 'success', text: value.id ? 'Cliente y membresía actualizados.' : `Cliente creado.${accountNotice || ' Puedes crear su acceso con el botón de llave.'}` })
+  }
+
+  const deleteClientRecord = async (target: Client) => {
+    if (!user || profile?.role !== 'trainer') throw new Error('Solo un administrador puede eliminar usuarios.')
+    await deleteClient(target.id, user.id)
+    updateWorkspace((current) => ({
+      ...current,
+      clients: current.clients.filter((item) => item.id !== target.id),
+      assignments: current.assignments.filter((item) => item.clientId !== target.id),
+      logs: current.logs.filter((item) => item.clientId !== target.id),
+    }))
+    setToast({ type: 'success', text: `Se eliminó a ${target.name} y todos sus registros asociados.` })
   }
 
   const saveExerciseRecord = async (value: Exercise) => {
@@ -430,7 +443,7 @@ export default function App() {
       <main className="content-area">
         {clientMode ? <ClientPortal client={activeClient} assignment={activeAssignment} routine={activeRoutine} logs={data.logs} onComplete={completeWorkout} /> :
           view === 'dashboard' ? <DashboardView clients={data.clients} routines={data.routines} logs={data.logs} onAddClient={() => setClientModal('new')} onAddRoutine={() => setRoutineModal('new')} onAutoGenerateRoutine={() => setAutoRoutineModal({})} onManageClients={() => setCurrentView('clients')} /> :
-          view === 'clients' ? <ClientsView clients={data.clients} getRoutineName={getRoutineName} onAdd={() => setClientModal('new')} onEdit={(client) => setClientModal(client)} onAssign={(client) => setAssignmentModal({ client })} onAutoGenerate={(client) => setAutoRoutineModal({ client })} onCreateAccount={setAccountClient} /> :
+          view === 'clients' ? <ClientsView clients={data.clients} getRoutineName={getRoutineName} onAdd={() => setClientModal('new')} onEdit={(client) => setClientModal(client)} onDelete={(client) => setClientToDelete(client)} onAssign={(client) => setAssignmentModal({ client })} onAutoGenerate={(client) => setAutoRoutineModal({ client })} onCreateAccount={setAccountClient} /> :
           view === 'routines' ? <RoutinesView routines={data.routines} onAdd={() => setRoutineModal('new')} onAutoGenerate={() => setAutoRoutineModal({})} onImportTemplate={importRoutineTemplate} onAssignTemplate={assignRoutineTemplate} onEdit={(routine) => setRoutineModal(routine)} onAssign={openAssignForRoutine} onDuplicate={duplicateRoutine} onArchive={(routine) => void toggleArchive(routine)} /> :
           <ExercisesView exercises={data.exercises} onAdd={() => setExerciseModal('new')} onEdit={(exercise) => setExerciseModal(exercise)} onImportBase={importBaseCatalog} />}
       </main>
@@ -439,7 +452,8 @@ export default function App() {
       const Icon = item.icon
       return <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => setCurrentView(item.id)}><Icon size={18} /><span>{item.label}</span></button>
     })}</nav>}
-    {clientModal && <ClientFormModal client={clientModal === 'new' ? null : clientModal} onClose={() => setClientModal(null)} onSave={saveClientRecord} />}
+    {clientModal && <ClientFormModal client={clientModal === 'new' ? null : clientModal} onClose={() => setClientModal(null)} onSave={saveClientRecord} onRequestDelete={(client) => setClientToDelete(client)} />}
+    {clientToDelete && <DeleteClientModal client={clientToDelete} onClose={() => setClientToDelete(null)} onConfirm={deleteClientRecord} />}
     {accountClient && <ManualAccountModal client={accountClient} onClose={() => setAccountClient(null)} onCreate={async (password) => {
       await createClientAccount(accountClient.id, password)
       updateWorkspace((current) => ({ ...current, clients: current.clients.map((client) => client.id === accountClient.id ? { ...client, hasAccount: true } : client) }))

@@ -114,6 +114,20 @@ as $$
   );
 $$;
 
+create or replace function public.password_change_required()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select coalesce(u.raw_app_meta_data ->> 'password_change_required' = 'true', false)
+    from auth.users u where u.id = (select auth.uid())
+  ), true);
+$$;
+
+revoke all on function public.password_change_required() from public, anon;
+grant execute on function public.password_change_required() to authenticated;
+
 revoke all on function
   public.owns_client(uuid),
   public.is_client_me(uuid),
@@ -385,6 +399,52 @@ $$;
 
 revoke all on function public.assign_routine_atomic(uuid, uuid, uuid, date, date) from public, anon;
 grant execute on function public.assign_routine_atomic(uuid, uuid, uuid, date, date) to authenticated;
+
+-- 5. Eliminación completa y segura de un cliente (borra cliente, asignaciones, historial y cuenta auth vinculada)
+drop policy if exists "Trainers can delete their clients" on public.clients;
+create policy "Trainers can delete their clients"
+on public.clients for delete to authenticated
+using (trainer_id = (select auth.uid()) and (select public.is_trainer()));
+
+grant delete on public.clients to authenticated;
+
+create or replace function public.delete_client_account(p_client_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_id uuid := (select auth.uid());
+  linked_profile_id uuid;
+  client_found boolean := false;
+begin
+  if caller_id is null or not (select public.is_trainer()) then
+    raise exception 'Solo un administrador puede eliminar clientes.' using errcode = '42501';
+  end if;
+
+  select true, c.profile_id
+  into client_found, linked_profile_id
+  from public.clients c
+  where c.id = p_client_id and c.trainer_id = caller_id;
+
+  if not coalesce(client_found, false) then
+    raise exception 'No se encontró el cliente o no pertenece a tu espacio.' using errcode = '42501';
+  end if;
+
+  delete from public.clients
+  where id = p_client_id and trainer_id = caller_id;
+
+  if linked_profile_id is not null and not exists (
+    select 1 from public.profiles p where p.id = linked_profile_id and p.role = 'trainer'
+  ) then
+    delete from auth.users where id = linked_profile_id;
+  end if;
+end;
+$$;
+
+revoke all on function public.delete_client_account(uuid) from public, anon;
+grant execute on function public.delete_client_account(uuid) to authenticated;
 
 reset statement_timeout;
 reset lock_timeout;

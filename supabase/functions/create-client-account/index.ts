@@ -31,16 +31,23 @@ Deno.serve(async (request: Request) => {
     return respond(400, 'Selecciona un cliente y una contraseña de 12 a 72 caracteres.')
   }
   const { data: client, error: clientError } = await admin.from('clients')
-    .select('id, name, email, profile_id').eq('id', body.clientId).eq('trainer_id', userData.user.id).single()
+    .select('id, name, email, profile_id, membership').eq('id', body.clientId).eq('trainer_id', userData.user.id).single()
   if (clientError || !client) return respond(404, 'No se encontró el cliente.')
   if (client.profile_id) return respond(409, 'El cliente ya tiene una cuenta vinculada.')
   if (!client.email) return respond(400, 'Añade un correo al cliente antes de crear su cuenta.')
 
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email: client.email, password: body.password, email_confirm: true,
-    user_metadata: { full_name: client.name }, app_metadata: { password_change_required: true },
+    user_metadata: { full_name: client.name, membership: client.membership ?? 'premium' },
+    app_metadata: { password_change_required: true },
   })
-  if (createError || !created.user) return respond(400, createError?.message ?? 'No se pudo crear la cuenta.')
+  if (createError || !created.user) {
+    const msg = createError?.message ?? 'No se pudo crear la cuenta.'
+    if (/already.*registered|already exists/i.test(msg)) {
+      return respond(409, 'Ya existe un usuario con ese correo en Supabase (Authentication → Users). Elimínalo o usa otro correo.')
+    }
+    return respond(400, msg)
+  }
   const { data: linked, error: linkError } = await admin.from('clients').update({ profile_id: created.user.id })
     .eq('id', client.id).eq('trainer_id', userData.user.id).is('profile_id', null).select('id').maybeSingle()
   if (linkError || !linked) {

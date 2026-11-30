@@ -6,7 +6,7 @@ minimum_password_length = 12
 verify_jwt = true
 
 [functions.create-client-account]
-verify_jwt = true
+verify_jwt = false
 
 [functions.change-temporary-password]
-verify_jwt = true
+verify_jwt = false
