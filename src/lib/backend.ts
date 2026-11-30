@@ -39,6 +39,13 @@ export async function setPassword(password: string) {
   throwOnError(error)
 }
 
+export async function passwordChangeRequired(): Promise<boolean> {
+  const { data, error } = await clientOrThrow().rpc('password_change_required')
+  throwOnError(error)
+  if (typeof data !== 'boolean') throw new Error('No se pudo verificar el estado de la contraseña.')
+  return data
+}
+
 export async function signOut() {
   const { error } = await clientOrThrow().auth.signOut()
   throwOnError(error)
@@ -102,6 +109,7 @@ export async function loadWorkspace(): Promise<WorkspaceData> {
   return {
     clients: (clients.data ?? []).map((row): Client => ({
       id: row.id,
+      hasAccount: Boolean(row.profile_id),
       name: row.name,
       email: row.email ?? '',
       phone: row.phone ?? '',
@@ -177,6 +185,22 @@ export async function saveExercise(exercise: Exercise, trainerId: string) {
   throwOnError(error)
 }
 
+export async function saveExercises(exercises: Exercise[], trainerId: string) {
+  if (!exercises.length) return
+  const payload = exercises.map((exercise) => ({
+    id: exercise.id,
+    trainer_id: trainerId,
+    name: exercise.name,
+    muscle_group: exercise.muscleGroup,
+    equipment: exercise.equipment,
+    instructions: exercise.instructions,
+    video_url: exercise.videoUrl || null,
+    media_url: exercise.mediaUrl || null,
+  }))
+  const { error } = await clientOrThrow().from('exercises').upsert(payload)
+  throwOnError(error)
+}
+
 export async function saveRoutine(routine: Routine) {
   const { error } = await clientOrThrow().rpc('save_routine_bundle', { p_routine: routine })
   throwOnError(error)
@@ -221,12 +245,25 @@ export async function saveWorkout(log: WorkoutLog) {
 }
 
 export async function inviteClient(clientId: string) {
-  const { error } = await clientOrThrow().functions.invoke('invite-client', { body: { clientId } })
+  await invokeAccountFunction('invite-client', { clientId })
+}
+
+async function invokeAccountFunction(name: string, body: Record<string, string>) {
+  const { error } = await clientOrThrow().functions.invoke(name, { body })
   if (error) {
     if (error.context instanceof Response) {
-      const body: unknown = await error.context.json()
-      if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') throw new Error(body.error)
+      const result: unknown = await error.context.json()
+      if (typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string') throw new Error(result.error)
     }
     throw new Error(error.message)
   }
+}
+
+export async function createClientAccount(clientId: string, password: string) {
+  await invokeAccountFunction('create-client-account', { clientId, password })
+}
+
+export async function changeTemporaryPassword(currentPassword: string, newPassword: string) {
+  await invokeAccountFunction('change-temporary-password', { currentPassword, newPassword })
+  await clientOrThrow().auth.refreshSession()
 }

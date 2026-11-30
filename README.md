@@ -13,6 +13,7 @@ npm run build
 ```
 
 No existe script de lint. `npm run build` incluye la comprobación estricta de TypeScript.
+Las pruebas aisladas de las funciones manuales se ejecutan con Node.js 22.13 o superior mediante `node --test tests\manual-accounts.test.cjs`; usan dobles y no sustituyen pruebas contra Supabase.
 
 ## Configuración obligatoria de Supabase
 
@@ -29,21 +30,21 @@ No existe script de lint. `npm run build` incluye la comprobación estricta de T
    - Base nueva: `supabase/schema.sql` y después `supabase/migrations/20261120_production_access.sql`.
    - Base existente anterior: `supabase/migrations/20261112_link_client_account.sql` y después `supabase/migrations/20261120_production_access.sql`.
 
-   La segunda migración instala las políticas restrictivas de membresía y añade `clients` a la publicación `supabase_realtime`. No publiques el frontend antes de aplicar y comprobar las migraciones. Para conservar el acceso de clientes existentes, la migración marca como activas las membresías de perfiles activos y como suspendidas las de perfiles en pausa. Las cuentas nuevas comienzan pendientes.
+   En ambos casos ejecuta después `supabase/migrations/20261124_manual_accounts.sql` y finalmente `supabase/migrations/20261130_routine_templates_and_fixes.sql` (corrige actualización de días en rutinas, tolerancia horaria y semilla del catálogo base de ejercicios). Si ya aplicaste las anteriores, ejecuta solo las pendientes en orden. La migración de membresía instala las políticas restrictivas y añade `clients` a `supabase_realtime`. No publiques el frontend antes de aplicar y comprobar las migraciones.
 
 3. En **Authentication** del panel de Supabase, desactiva el registro de nuevos usuarios para el proyecto alojado y configura una longitud mínima de contraseña de 12 caracteres. La opción `[auth] enable_signup = false` en `supabase/config.toml` solo configura Supabase local; no modifica el proyecto alojado. Revisa también que no estén habilitados otros proveedores de acceso público no deseados.
 
-4. Configura **Site URL** y las URLs de redirección permitidas en Authentication → URL Configuration. Deben incluir la URL HTTPS de producción con `?activation=invite`. Configura SMTP propio para las invitaciones y verifica los límites de envío y entrega de correo.
+4. Configura **Site URL** en Authentication → URL Configuration con la URL HTTPS de la aplicación.
 
-5. Despliega la función de invitaciones con la CLI de Supabase, tras vincular el proyecto:
+5. Despliega las funciones de cuentas manuales con la CLI de Supabase, tras vincular el proyecto:
 
    ```bash
    supabase link --project-ref tu-project-ref
-   supabase secrets set APP_URL=https://tu-dominio.example/
-   supabase functions deploy invite-client
+   supabase functions deploy create-client-account
+   supabase functions deploy change-temporary-password
    ```
 
-   `APP_URL` es la dirección pública de la aplicación, no una URL proporcionada por el navegador. La función usa las variables de entorno de Supabase `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY`; la clave de servicio permanece exclusivamente en el entorno de la función. Asegúrate de que estén disponibles en el runtime y nunca las compartas con el cliente.
+   Ambas funciones usan las variables de entorno de Supabase `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY`; la clave de servicio permanece exclusivamente en el entorno de las funciones. No es necesario SMTP para crear cuentas manuales.
 
 6. Crea el primer administrador desde Authentication → Users con correo y contraseña segura. Después, usa el SQL Editor para asignarle el rol:
 
@@ -55,7 +56,7 @@ No existe script de lint. `npm run build` incluye la comprobación estricta de T
 
    Confirma que se actualizó exactamente una fila. No pongas la contraseña en el SQL, el repositorio ni los registros.
 
-7. El administrador crea un cliente con correo y membresía desde el panel. Se intenta enviar una invitación; el cliente sigue el enlace y establece su propia contraseña de al menos 12 caracteres. Si el envío falla, el perfil permanece guardado y se muestra el error: usa la acción «Invitar» para reintentar o consulta al administrador del sistema si el correo ya fue enviado pero la vinculación falló.
+7. El administrador guarda el cliente y usa «Crear acceso» en la lista. Define una contraseña temporal única de al menos 12 caracteres y la comunica junto con el correo por un canal privado. El cliente inicia sesión, introduce la contraseña temporal y elige una distinta; RLS bloquea los datos de la aplicación hasta completar el cambio. Sin correo configurado, la recuperación de una contraseña olvidada requiere intervención del administrador de Supabase; no hay recuperación automática en la aplicación. Si la creación se interrumpe o falla después de crear la cuenta, comprueba Authentication → Users y la vinculación antes de reintentar.
 
 ## Acceso y membresías
 
@@ -74,4 +75,4 @@ La biblioteca del formulario permite elegir siete ilustraciones estáticas espec
 
 ## Antes de producción
 
-Verifica en una instancia Supabase real: invitación y establecimiento de contraseña, desactivación del registro público, inicio de sesión por rol, aislamiento de dos clientes, denegación directa de API para membresías no activas, actualización de estado por Realtime y guardado de entrenamientos. Comprueba también correo, HTTPS, backups, recuperación de contraseñas, protección contra abuso y configuración de seguridad de Supabase. Sin una instancia accesible estas pruebas no pueden darse por aprobadas.
+Verifica en una instancia Supabase de prueba: creación manual, cambio obligatorio y denegación directa de API antes del cambio, desactivación del registro público, inicio de sesión por rol, aislamiento de dos clientes, denegación para membresías no activas, Realtime y guardado de entrenamientos. Comprueba también HTTPS, backups, recuperación de contraseñas, protección contra abuso y seguridad de Supabase. Sin una instancia accesible estas pruebas no pueden darse por aprobadas.

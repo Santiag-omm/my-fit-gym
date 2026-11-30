@@ -1,6 +1,8 @@
-import { Activity, ArrowDownRight, ArrowUpRight, ArrowUpRight as OpenIcon, CalendarDays, Clock3, Dumbbell, Plus, Users, Zap } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, ArrowDownRight, ArrowUpRight, ArrowUpRight as OpenIcon, CalendarDays, Clock3, Dumbbell, Plus, Sparkles, Users, Zap } from 'lucide-react'
 import type { Client, Routine, WorkoutLog } from '../types'
 import { Avatar, Button, EmptyState } from './ui'
+import { WorkoutLogDetailModal } from './WorkoutModal'
 
 export function DashboardView({
   clients,
@@ -8,6 +10,7 @@ export function DashboardView({
   logs,
   onAddClient,
   onAddRoutine,
+  onAutoGenerateRoutine,
   onManageClients,
 }: {
   clients: Client[]
@@ -15,8 +18,10 @@ export function DashboardView({
   logs: WorkoutLog[]
   onAddClient: () => void
   onAddRoutine: () => void
+  onAutoGenerateRoutine?: () => void
   onManageClients: () => void
 }) {
+  const [selectedLog, setSelectedLog] = useState<WorkoutLog | null>(null)
   const activeClients = clients.filter((client) => client.status === 'active')
   const activeRoutines = routines.filter((routine) => !routine.archived)
   const recentLogs = [...logs].sort((a, b) => b.completedAt.localeCompare(a.completedAt)).slice(0, 5)
@@ -42,7 +47,11 @@ export function DashboardView({
     <div className="page-content">
       <div className="welcome-row">
         <div><p className="eyebrow">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase()}</p><h1>Tu espacio de entrenamiento <span>✦</span></h1><p className="page-subtitle">Un vistazo rápido a lo que está pasando con tu equipo.</p></div>
-        <div className="welcome-actions"><Button variant="secondary" onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button><Button onClick={onAddRoutine}><Plus size={16} /> Crear rutina</Button></div>
+        <div className="welcome-actions">
+          <Button variant="secondary" onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button>
+          {onAutoGenerateRoutine && <Button variant="secondary" onClick={onAutoGenerateRoutine}><Sparkles size={15} /> Autogenerar rutina</Button>}
+          <Button onClick={onAddRoutine}><Plus size={16} /> Crear rutina</Button>
+        </div>
       </div>
       <section className="metric-grid">
         <article className="metric-card"><div className="metric-top"><span className="metric-icon lime"><Users size={18} /></span><span className="metric-note">en seguimiento</span></div><p className="metric-label">Clientes activos</p><div className="metric-value">{activeClients.length}<span> clientes</span></div><div className="metric-bottom">{clients.length} en total</div></article>
@@ -58,7 +67,7 @@ export function DashboardView({
             const client = clients.find((item) => item.id === log.clientId)
             const when = new Date(log.completedAt)
             const elapsed = Math.max(0, Math.floor((Date.now() - when.getTime()) / 3600000))
-            return <div className="activity-item" key={log.id}><Avatar name={client?.name ?? 'Cliente'} size="small" /><div className="activity-copy"><strong>{client?.name ?? 'Cliente'}</strong><span>completó una sesión de entrenamiento</span></div><span className="activity-time">{elapsed < 1 ? 'Ahora' : elapsed < 24 ? `Hace ${elapsed} h` : when.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</span><OpenIcon className="activity-arrow" size={14} /></div>
+            return <button type="button" className="activity-item activity-item-button" key={log.id} onClick={() => setSelectedLog(log)}><Avatar name={client?.name ?? 'Cliente'} size="small" /><div className="activity-copy"><strong>{client?.name ?? 'Cliente'}</strong><span>{log.routineDayFocus || log.routineDayTitle || 'completó una sesión de entrenamiento'}</span></div><span className="activity-time">{elapsed < 1 ? 'Ahora' : elapsed < 24 ? `Hace ${elapsed} h` : when.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</span><OpenIcon className="activity-arrow" size={14} /></button>
           })}</div> : <EmptyState icon={<Activity size={20} />} title="Aún no hay actividad" detail="Cuando tus clientes registren una sesión, aparecerá aquí." />}</article>
         <article className="panel schedule-panel">
           <div className="panel-heading"><div><h2>Esta semana</h2><p>Ritmo de tu equipo</p></div><span className="schedule-icon"><CalendarDays size={17} /></span></div>
@@ -76,6 +85,7 @@ export function DashboardView({
           return <div className="dashboard-client" key={client.id}><Avatar name={client.name} /><div className="dashboard-client-info"><strong>{client.name}</strong><span>{client.goal}</span></div><span className="client-level">{client.level}</span><div className="client-sessions"><Clock3 size={14} /> {current} sesiones</div><button aria-label={`Ver lista de clientes, ${client.name}`} className="row-arrow" onClick={onManageClients}><OpenIcon size={15} /></button></div>
         })}</div> : <EmptyState icon={<Users size={21} />} title="Empieza con tu primer cliente" detail="Añade a una persona para asignarle un plan de entrenamiento." action={<Button onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button>} />}</section>
       <div className="dashboard-footnote"><span>✦</span> Un buen plan se adapta a la persona, no al revés.</div>
+      {selectedLog && <WorkoutLogDetailModal log={selectedLog} clientName={clients.find((c) => c.id === selectedLog.clientId)?.name} onClose={() => setSelectedLog(null)} />}
     </div>
   )
 }

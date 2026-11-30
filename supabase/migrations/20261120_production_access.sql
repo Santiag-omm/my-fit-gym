@@ -62,13 +62,17 @@ drop policy if exists "Membership gates workout creation" on public.workout_logs
 create policy "Membership gates workout creation" on public.workout_logs as restrictive
 for insert to authenticated with check (
   (select public.has_active_membership())
-  and exists (
-    select 1 from public.routine_assignments a
-    join public.routine_days d on d.routine_id = a.routine_id
-    where a.id = workout_logs.assignment_id
-      and a.client_id = workout_logs.client_id
-      and d.id = workout_logs.routine_day_id
-      and a.is_active and current_date between a.start_date and a.end_date
+  and (
+    (workout_logs.assignment_id is null and workout_logs.routine_day_id is null)
+    or exists (
+      select 1 from public.routine_assignments a
+      join public.routine_days d on d.routine_id = a.routine_id
+      where a.id = workout_logs.assignment_id
+        and a.client_id = workout_logs.client_id
+        and d.id = workout_logs.routine_day_id
+        and a.is_active
+        and current_date between (a.start_date - 1) and (a.end_date + 1)
+    )
   )
 );
 

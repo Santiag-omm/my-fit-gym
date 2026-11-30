@@ -4,6 +4,7 @@ export type MembershipStatus = 'active' | 'pending' | 'expired' | 'suspended'
 
 export type Client = {
   id: string
+  hasAccount?: boolean
   name: string
   email: string
   phone: string
@@ -68,6 +69,12 @@ export type Assignment = {
   active: boolean
 }
 
+export type WorkoutSetEntry = {
+  setNumber: number
+  weight: string
+  reps: string
+}
+
 export type WorkoutEntry = {
   exerciseId: string
   exerciseName?: string
@@ -75,6 +82,7 @@ export type WorkoutEntry = {
   equipment?: string
   weight: string
   reps: string
+  sets?: WorkoutSetEntry[]
 }
 
 export type WorkoutLog = {

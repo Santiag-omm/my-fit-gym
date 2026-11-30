@@ -5,17 +5,26 @@ import {
 } from 'lucide-react'
 import type { User } from '@supabase/supabase-js'
 import { makeId } from './lib/id'
+import { addWeeksISO, localTodayISO } from './lib/date'
+import { getMissingBaseExercises, materializeRoutineTemplate, type BasicRoutineTemplate } from './lib/catalog'
+import { generatePersonalizedRoutine } from './lib/routineGenerator'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
-import { inviteClient, loadProfile, loadWorkspace, saveAssignment, saveClient, saveExercise, saveRoutine, saveWorkout, setPassword, signIn, signOut, updateRoutineArchive } from './lib/backend'
-import type { Assignment, Client, Exercise, Profile, Routine, WorkoutEntry, WorkoutLog, WorkspaceData } from './types'
+import {
+  changeTemporaryPassword, createClientAccount, loadProfile, loadWorkspace,
+  passwordChangeRequired, saveAssignment, saveClient, saveExercise, saveExercises,
+  saveRoutine, saveWorkout, setPassword, signIn, signOut, updateRoutineArchive,
+} from './lib/backend'
+import type { Assignment, Client, Exercise, Profile, Routine, RoutineDay, WorkoutEntry, WorkoutLog, WorkspaceData } from './types'
 import { Avatar, Button } from './components/ui'
 import { LoginView } from './components/LoginView'
-import { ActivateAccount } from './components/ActivateAccount'
+import { ActivateAccount, ChangeTemporaryPassword } from './components/ActivateAccount'
+import { ManualAccountModal } from './components/ManualAccountModal'
 import { DashboardView } from './components/DashboardView'
 import { ClientsView } from './components/ClientsView'
-import { ClientFormModal, AssignmentModal } from './components/ClientFormModal'
+import { ClientFormModal, AssignmentModal, type AutoRoutineChoice } from './components/ClientFormModal'
 import { RoutinesView } from './components/RoutinesView'
 import { RoutineFormModal } from './components/RoutineFormModal'
+import { AutoRoutineModal } from './components/AutoRoutineModal'
 import { ExercisesView } from './components/ExercisesView'
 import { ExerciseFormModal } from './components/ExerciseFormModal'
 import { ClientPortal } from './components/ClientPortal'
@@ -45,12 +54,15 @@ export default function App() {
   const [data, setData] = useState<WorkspaceData>(blankWorkspace)
   const [view, setView] = useState<View>('dashboard')
   const [activation, setActivation] = useState(() => new URLSearchParams(window.location.search).get('activation') === 'invite')
+  const [mustChangePassword, setMustChangePassword] = useState(false)
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [clientModal, setClientModal] = useState<Client | 'new' | null>(null)
+  const [accountClient, setAccountClient] = useState<Client | null>(null)
   const [exerciseModal, setExerciseModal] = useState<Exercise | 'new' | null>(null)
   const [routineModal, setRoutineModal] = useState<Routine | 'new' | null>(null)
+  const [autoRoutineModal, setAutoRoutineModal] = useState<{ client?: Client | null } | null>(null)
   const [assignmentModal, setAssignmentModal] = useState<{ client?: Client; routineId?: string } | null>(null)
   const [signingOut, setSigningOut] = useState(false)
 
@@ -81,6 +93,7 @@ export default function App() {
     if (!supabase || !authReady) return
     if (!user) {
       setProfile(null)
+      setMustChangePassword(false)
       setData(blankWorkspace)
       setLoadedUserId('')
       setWorkspaceError('')
@@ -93,9 +106,20 @@ export default function App() {
     void (async () => {
       try {
         const loadedProfile = await loadProfile(user)
+        const mustChange = await passwordChangeRequired()
+        if (mustChange) {
+          if (!active) return
+          setProfile(loadedProfile)
+          setMustChangePassword(true)
+          setData(blankWorkspace)
+          setLoadedUserId(user.id)
+          setWorkspaceLoading(false)
+          return
+        }
         const loadedData = await loadWorkspace()
         if (!active) return
         setProfile(loadedProfile)
+        setMustChangePassword(false)
         setData(loadedData)
         if (loadedUserId !== user.id) setView(loadedProfile.role === 'client' ? 'portal' : 'dashboard')
         setLoadedUserId(user.id)
@@ -113,7 +137,7 @@ export default function App() {
   }, [authReady, user, workspaceVersion])
 
   useEffect(() => {
-    if (!supabase || !user || !profile) return
+    if (!supabase || !user || !profile || mustChangePassword) return
     const channel = supabase.channel(`clients-${user.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clients', filter: `${profile.role === 'trainer' ? 'trainer_id' : 'profile_id'}=eq.${user.id}` }, () => {
         if (profile.role === 'client') setWorkspaceLoading(true)
@@ -123,7 +147,7 @@ export default function App() {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setToast({ type: 'error', text: 'No se pudo actualizar el estado en tiempo real. Recarga la página para consultar los cambios.' })
       })
     return () => { void supabase?.removeChannel(channel) }
-  }, [user, profile?.role])
+  }, [user, profile?.role, mustChangePassword])
 
   useEffect(() => {
     if (!toast) return
@@ -136,7 +160,7 @@ export default function App() {
   }, [data.clients, profile?.role])
   const activeAssignment = useMemo(() => {
     if (!activeClient) return undefined
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localTodayISO()
     return data.assignments.filter((assignment) => assignment.clientId === activeClient.id && assignment.active && assignment.startDate <= today && assignment.endDate >= today).sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
   }, [activeClient, data.assignments])
   const activeRoutine = data.routines.find((routine) => routine.id === activeAssignment?.routineId)
@@ -158,21 +182,43 @@ export default function App() {
     finally { setSigningOut(false) }
   }
 
-  const saveClientRecord = async (value: Client) => {
+  const saveClientRecord = async (value: Client, autoRoutine?: AutoRoutineChoice) => {
     const saved = { ...value, id: value.id || makeId('client') }
     if (!user || profile?.role !== 'trainer') throw new Error('Solo un entrenador puede gestionar clientes.')
     await saveClient(saved, user.id)
-    updateWorkspace((current) => ({ ...current, clients: current.clients.some((client) => client.id === saved.id) ? current.clients.map((client) => client.id === saved.id ? saved : client) : [saved, ...current.clients] }))
-    if (value.id) {
-      setToast({ type: 'success', text: 'Cliente y membresía actualizados.' })
-    } else {
-      try {
-        await inviteClient(saved.id)
-        setToast({ type: 'success', text: 'Cliente creado e invitación enviada.' })
-      } catch (reason) {
-        setToast({ type: 'error', text: `Cliente creado, pero la invitación no se completó: ${reason instanceof Error ? reason.message : 'error desconocido'}. Revisa la cuenta antes de reintentar.` })
+
+    if (!value.id && autoRoutine?.enabled) {
+      const { routine } = generatePersonalizedRoutine({
+        clientName: saved.name,
+        goal: saved.goal,
+        level: saved.level,
+        daysPerWeek: autoRoutine.daysPerWeek,
+        equipment: autoRoutine.equipment,
+        notes: saved.notes,
+        existingExercises: data.exercises,
+      })
+      await saveRoutine(routine)
+      const assignment: Assignment = {
+        id: makeId('assignment'),
+        clientId: saved.id,
+        routineId: routine.id,
+        startDate: saved.startDate || localTodayISO(),
+        endDate: addWeeksISO(saved.startDate || localTodayISO(), routine.durationWeeks),
+        active: true,
       }
+      await saveAssignment(assignment, user.id)
+      updateWorkspace((current) => ({
+        ...current,
+        clients: [saved, ...current.clients],
+        routines: [routine, ...current.routines],
+        assignments: [...current.assignments, assignment],
+      }))
+      setToast({ type: 'success', text: 'Cliente creado con su rutina personalizada ya generada y asignada.' })
+      return
     }
+
+    updateWorkspace((current) => ({ ...current, clients: current.clients.some((client) => client.id === saved.id) ? current.clients.map((client) => client.id === saved.id ? saved : client) : [saved, ...current.clients] }))
+    setToast({ type: 'success', text: value.id ? 'Cliente y membresía actualizados.' : 'Cliente creado. Ahora puedes asignarle un plan o crear su acceso.' })
   }
 
   const saveExerciseRecord = async (value: Exercise) => {
@@ -183,7 +229,23 @@ export default function App() {
     setToast({ type: 'success', text: value.id ? 'Ejercicio actualizado.' : 'Ejercicio añadido al catálogo.' })
   }
 
-  const saveRoutineRecord = async (value: Routine) => {
+  const importBaseCatalog = async () => {
+    if (!user || profile?.role !== 'trainer') throw new Error('Solo un entrenador puede importar ejercicios.')
+    const missing = getMissingBaseExercises(data.exercises)
+    if (!missing.length) {
+      setToast({ type: 'info', text: 'Ya tienes todos los ejercicios del catálogo base.' })
+      return
+    }
+    try {
+      await saveExercises(missing, user.id)
+      updateWorkspace((current) => ({ ...current, exercises: [...current.exercises, ...missing] }))
+      setToast({ type: 'success', text: `Se añadieron ${missing.length} ejercicios base a tu catálogo.` })
+    } catch (reason) {
+      setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo importar el catálogo base.' })
+    }
+  }
+
+  const saveRoutineRecord = async (value: Routine): Promise<Routine> => {
     const saved = { ...value, id: value.id || makeId('routine') }
     const alreadyExists = data.routines.some((routine) => routine.id === saved.id)
     if (!user || profile?.role !== 'trainer') throw new Error('Solo un entrenador puede gestionar rutinas.')
@@ -194,7 +256,8 @@ export default function App() {
         ? current.routines.map((routine) => routine.id === saved.id ? saved : routine)
         : [saved, ...current.routines],
     }))
-    setToast({ type: 'success', text: alreadyExists ? 'Rutina actualizada.' : 'Rutina creada. Ya puedes asignarla.' })
+    setToast({ type: 'success', text: alreadyExists ? 'Rutina actualizada.' : 'Rutina guardada y lista para usar.' })
+    return saved
   }
 
   const assignRoutine = async (clientId: string, routineId: string, startDate: string, endDate: string) => {
@@ -205,6 +268,35 @@ export default function App() {
     await saveAssignment(assignment, user.id)
     updateWorkspace((current) => ({ ...current, assignments: [...current.assignments.map((item) => item.clientId === clientId && item.active ? { ...item, active: false } : item), assignment] }))
     setToast({ type: 'success', text: 'La rutina quedó asignada con sus fechas.' })
+  }
+
+  const saveAndAssignRoutine = async (routine: Routine, clientId: string, startDate: string, endDate: string) => {
+    const saved = await saveRoutineRecord(routine)
+    await assignRoutine(clientId, saved.id, startDate, endDate)
+    setToast({ type: 'success', text: 'Rutina personalizada generada y asignada al cliente.' })
+  }
+
+  const importRoutineTemplate = async (template: BasicRoutineTemplate) => {
+    try {
+      const materialized = materializeRoutineTemplate(template, data.exercises)
+      await saveRoutineRecord(materialized)
+    } catch (reason) {
+      setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo importar la plantilla.' })
+    }
+  }
+
+  const assignRoutineTemplate = async (template: BasicRoutineTemplate) => {
+    if (!data.clients.some((client) => client.status === 'active')) {
+      setToast({ type: 'info', text: 'Añade un cliente activo antes de asignar esta plantilla.' })
+      return
+    }
+    try {
+      const existingCopy = data.routines.find((r) => !r.archived && r.name === template.name)
+      const target = existingCopy ?? await saveRoutineRecord(materializeRoutineTemplate(template, data.exercises))
+      setAssignmentModal({ routineId: target.id })
+    } catch (reason) {
+      setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo preparar la plantilla.' })
+    }
   }
 
   const duplicateRoutine = (routine: Routine) => {
@@ -219,7 +311,7 @@ export default function App() {
         exercises: day.exercises.map((move) => ({ ...move, id: makeId('move') })),
       })),
     }
-    void saveRoutineRecord(copy).then(() => setRoutineModal(copy)).catch((reason: unknown) => setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo duplicar la rutina.' }))
+    void saveRoutineRecord(copy).then((saved) => setRoutineModal(saved)).catch((reason: unknown) => setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo duplicar la rutina.' }))
   }
 
   const toggleArchive = async (routine: Routine) => {
@@ -234,37 +326,35 @@ export default function App() {
     }
   }
 
-  const completeWorkout = async (dayId: string, comments: string, entries: WorkoutEntry[]) => {
-    if (!activeClient || activeClient.membershipStatus !== 'active' || !activeAssignment) throw new Error('Necesitas una membresía activa y una rutina asignada.')
-    const day = activeRoutine?.days.find((item) => item.id === dayId)
-    if (!day) throw new Error('No se encontró el día de entrenamiento seleccionado.')
+  const completeWorkout = async (day: RoutineDay, comments: string, entries: WorkoutEntry[], sourceRoutine: Routine, isBasicTemplate: boolean) => {
+    if (!activeClient || activeClient.membershipStatus !== 'active') {
+      throw new Error('Necesitas una membresía activa para registrar entrenamientos.')
+    }
+    if (!isBasicTemplate && !activeAssignment) {
+      throw new Error('No se encontró una rutina activa asignada.')
+    }
     const log: WorkoutLog = {
       id: makeId('log'),
       clientId: activeClient.id,
-      assignmentId: activeAssignment.id,
-      routineDayId: dayId,
-      routineDayTitle: day.title,
+      assignmentId: isBasicTemplate ? '' : (activeAssignment?.id ?? ''),
+      routineDayId: isBasicTemplate ? '' : day.id,
+      routineDayTitle: isBasicTemplate ? `${sourceRoutine.name} · ${day.title}` : day.title,
       routineDayFocus: day.focus,
       completedAt: new Date().toISOString(),
       comments,
       entries: entries.map((entry) => {
         const move = day.exercises.find((item) => item.id === entry.exerciseId)
-        return { ...entry, exerciseName: move?.name, muscleGroup: move?.muscleGroup, equipment: move?.equipment }
+        return {
+          ...entry,
+          exerciseName: entry.exerciseName ?? move?.name,
+          muscleGroup: entry.muscleGroup ?? move?.muscleGroup,
+          equipment: entry.equipment ?? move?.equipment,
+        }
       }),
     }
     await saveWorkout(log)
     updateWorkspace((current) => ({ ...current, logs: [log, ...current.logs] }))
     setToast({ type: 'success', text: '¡Sesión completada! Tu progreso quedó guardado.' })
-  }
-
-  const invite = async (client: Client) => {
-    if (!client.email) return
-    try {
-      await inviteClient(client.id)
-      setToast({ type: 'success', text: `Invitación enviada a ${client.email}.` })
-    } catch (reason) {
-      setToast({ type: 'error', text: reason instanceof Error ? reason.message : 'No se pudo enviar la invitación.' })
-    }
   }
 
   const openAssignForRoutine = (routine: Routine) => {
@@ -291,13 +381,18 @@ export default function App() {
   }} />
   if (workspaceLoading || loadedUserId !== user.id) return <div className="loading-screen"><div className="loading-brand"><img src="/my-fit-gym-logo.svg" alt="MY FIT GYM" /></div><div className="loading-spinner" /><p>Cargando tu entrenamiento…</p></div>
   if (workspaceError || !profile) return <main className="loading-screen"><div className="workspace-error"><div className="inline-error" role="alert">{workspaceError || 'No se pudo cargar tu perfil.'}</div><Button variant="secondary" onClick={() => window.location.reload()}>Volver a intentar</Button><Button variant="ghost" onClick={() => void handleSignOut()}>Cerrar sesión</Button></div></main>
+  if (mustChangePassword) return <ChangeTemporaryPassword onSignOut={signOut} onChange={async (current, password) => {
+    await changeTemporaryPassword(current, password)
+    setWorkspaceLoading(true)
+    setWorkspaceVersion((version) => version + 1)
+  }} />
 
   const clientMode = currentRole === 'client'
   const visibleNav = clientMode ? [{ id: 'portal' as const, label: 'Mi entrenamiento', icon: Activity }] : navigation
   const title = clientMode ? 'Mi entrenamiento' : navigation.find((item) => item.id === view)?.label ?? 'Inicio'
   const profileName = profile?.fullName || user.email?.split('@')[0] || 'Usuario'
   const getRoutineName = (clientId: string) => {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localTodayISO()
     const assigned = data.assignments.filter((item) => item.clientId === clientId && item.active && item.startDate <= today && item.endDate >= today).sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
     return data.routines.find((routine) => routine.id === assigned?.routineId)?.name ?? ''
   }
@@ -323,10 +418,10 @@ export default function App() {
       </div></header>
       <main className="content-area">
         {clientMode ? <ClientPortal client={activeClient} assignment={activeAssignment} routine={activeRoutine} logs={data.logs} onComplete={completeWorkout} /> :
-          view === 'dashboard' ? <DashboardView clients={data.clients} routines={data.routines} logs={data.logs} onAddClient={() => setClientModal('new')} onAddRoutine={() => setRoutineModal('new')} onManageClients={() => setCurrentView('clients')} /> :
-          view === 'clients' ? <ClientsView clients={data.clients} getRoutineName={getRoutineName} onAdd={() => setClientModal('new')} onEdit={(client) => setClientModal(client)} onAssign={(client) => setAssignmentModal({ client })} onInvite={invite} /> :
-          view === 'routines' ? <RoutinesView routines={data.routines} onAdd={() => setRoutineModal('new')} onEdit={(routine) => setRoutineModal(routine)} onAssign={openAssignForRoutine} onDuplicate={duplicateRoutine} onArchive={(routine) => void toggleArchive(routine)} /> :
-          <ExercisesView exercises={data.exercises} onAdd={() => setExerciseModal('new')} onEdit={(exercise) => setExerciseModal(exercise)} />}
+          view === 'dashboard' ? <DashboardView clients={data.clients} routines={data.routines} logs={data.logs} onAddClient={() => setClientModal('new')} onAddRoutine={() => setRoutineModal('new')} onAutoGenerateRoutine={() => setAutoRoutineModal({})} onManageClients={() => setCurrentView('clients')} /> :
+          view === 'clients' ? <ClientsView clients={data.clients} getRoutineName={getRoutineName} onAdd={() => setClientModal('new')} onEdit={(client) => setClientModal(client)} onAssign={(client) => setAssignmentModal({ client })} onAutoGenerate={(client) => setAutoRoutineModal({ client })} onCreateAccount={setAccountClient} /> :
+          view === 'routines' ? <RoutinesView routines={data.routines} onAdd={() => setRoutineModal('new')} onAutoGenerate={() => setAutoRoutineModal({})} onImportTemplate={importRoutineTemplate} onAssignTemplate={assignRoutineTemplate} onEdit={(routine) => setRoutineModal(routine)} onAssign={openAssignForRoutine} onDuplicate={duplicateRoutine} onArchive={(routine) => void toggleArchive(routine)} /> :
+          <ExercisesView exercises={data.exercises} onAdd={() => setExerciseModal('new')} onEdit={(exercise) => setExerciseModal(exercise)} onImportBase={importBaseCatalog} />}
       </main>
     </div>
     {!clientMode && <nav className="mobile-bottom-nav" aria-label="Navegación rápida">{navigation.map((item) => {
@@ -334,8 +429,14 @@ export default function App() {
       return <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => setCurrentView(item.id)}><Icon size={18} /><span>{item.label}</span></button>
     })}</nav>}
     {clientModal && <ClientFormModal client={clientModal === 'new' ? null : clientModal} onClose={() => setClientModal(null)} onSave={saveClientRecord} />}
+    {accountClient && <ManualAccountModal client={accountClient} onClose={() => setAccountClient(null)} onCreate={async (password) => {
+      await createClientAccount(accountClient.id, password)
+      updateWorkspace((current) => ({ ...current, clients: current.clients.map((client) => client.id === accountClient.id ? { ...client, hasAccount: true } : client) }))
+      setToast({ type: 'success', text: 'Acceso creado. Entrega la contraseña temporal por un canal privado.' })
+    }} />}
     {exerciseModal && <ExerciseFormModal exercise={exerciseModal === 'new' ? null : exerciseModal} onClose={() => setExerciseModal(null)} onSave={saveExerciseRecord} />}
-    {routineModal && <RoutineFormModal routine={routineModal === 'new' ? null : routineModal} exercises={data.exercises} onClose={() => setRoutineModal(null)} onSave={saveRoutineRecord} />}
+    {routineModal && <RoutineFormModal routine={routineModal === 'new' ? null : routineModal} exercises={data.exercises} onClose={() => setRoutineModal(null)} onSave={async (value) => { await saveRoutineRecord(value) }} />}
+    {autoRoutineModal && <AutoRoutineModal clients={data.clients} initialClient={autoRoutineModal.client} exercises={data.exercises} onClose={() => setAutoRoutineModal(null)} onSaveRoutine={async (value) => { await saveRoutineRecord(value) }} onSaveAndAssign={saveAndAssignRoutine} onOpenInEditor={(routine) => setRoutineModal(routine)} />}
     {assignmentModal && <AssignmentModal client={assignmentModal.client} clients={data.clients} initialRoutineId={assignmentModal.routineId} routines={data.routines} onClose={() => setAssignmentModal(null)} onSave={assignRoutine} />}
     {toast && <div className={`toast toast-${toast.type}`} role="status"><span>{toast.type === 'success' ? <Check size={16} /> : toast.type === 'error' ? <X size={16} /> : <Sparkles size={16} />}</span><p>{toast.text}</p><button aria-label="Cerrar aviso" onClick={() => setToast(null)}><X size={15} /></button></div>}
   </div>

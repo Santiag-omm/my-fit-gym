@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { makeId } from '../lib/id'
+import { BASE_CATALOG_EXERCISES, resolveExerciseId } from '../lib/catalog'
 import type { Exercise, Routine, RoutineDay, RoutineExercise } from '../types'
 import { Button, Field, FormActions, Modal } from './ui'
 
@@ -23,6 +24,11 @@ export function RoutineFormModal({
     archived: false,
     days: [{ id: makeId('day'), number: 1, title: 'Día 1', focus: '', exercises: [] }],
   })
+  const availableExercises = useMemo<Exercise[]>(() => {
+    const names = new Set(exercises.map((item) => item.name.trim().toLowerCase()))
+    const extras = BASE_CATALOG_EXERCISES.filter((item) => !names.has(item.name.trim().toLowerCase()))
+    return [...exercises, ...extras]
+  }, [exercises])
   const [selectedExercises, setSelectedExercises] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -37,11 +43,11 @@ export function RoutineFormModal({
     return { ...current, days: [...current.days, { id: makeId('day'), number, title: `Día ${number}`, focus: '', exercises: [] }] }
   })
   const addExercise = (dayId: string) => {
-    const selected = exercises.find((exercise) => exercise.id === selectedExercises[dayId])
+    const selected = availableExercises.find((exercise) => exercise.id === selectedExercises[dayId])
     if (!selected) return
     const move: RoutineExercise = {
       id: makeId('move'),
-      exerciseId: selected.id,
+      exerciseId: resolveExerciseId(selected.id, selected.name, exercises),
       name: selected.name,
       muscleGroup: selected.muscleGroup,
       equipment: selected.equipment,
@@ -97,7 +103,7 @@ export function RoutineFormModal({
               <Field label="Carga sugerida"><input value={move.suggestedLoad} onChange={(event) => updateMove(day.id, move.id, { suggestedLoad: event.target.value })} placeholder="A elección" /></Field>
             </div>
           </div>)}</div> : <p className="day-empty-note">Agrega ejercicios para construir este día.</p>}
-          {exercises.length ? <div className="add-exercise-row"><select aria-label="Seleccionar ejercicio" value={selectedExercises[day.id] ?? ''} onChange={(event) => setSelectedExercises({ ...selectedExercises, [day.id]: event.target.value })}><option value="">Elige un ejercicio del catálogo</option>{exercises.map((exercise) => <option value={exercise.id} key={exercise.id}>{exercise.name} · {exercise.muscleGroup}</option>)}</select><Button type="button" variant="secondary" onClick={() => addExercise(day.id)} disabled={!selectedExercises[day.id]}><Plus size={15} /> Añadir ejercicio</Button></div> : <p className="day-empty-note">Crea ejercicios en el catálogo para agregarlos a la rutina.</p>}
+          <div className="add-exercise-row"><select aria-label="Seleccionar ejercicio" value={selectedExercises[day.id] ?? ''} onChange={(event) => setSelectedExercises({ ...selectedExercises, [day.id]: event.target.value })}><option value="">Elige un ejercicio del catálogo ({availableExercises.length} disponibles)</option>{availableExercises.map((exercise) => <option value={exercise.id} key={exercise.id}>{exercise.name} · {exercise.muscleGroup}</option>)}</select><Button type="button" variant="secondary" onClick={() => addExercise(day.id)} disabled={!selectedExercises[day.id]}><Plus size={15} /> Añadir ejercicio</Button></div>
         </section>)}
       </div>
       {error && <div className="inline-error" role="alert">{error}</div>}

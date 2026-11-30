@@ -55,7 +55,7 @@ export function LoginView({ onSignIn, loading, error, configured }: {
           <a href="https://repdb.co" target="_blank" rel="noreferrer">Exercise data by RepDB (repdb.co)</a>
         </div>}
       </> : <>
-        <div className="auth-heading"><span className="auth-icon"><LockKeyhole size={20} /></span><h2>Iniciar sesión</h2><p>Las cuentas de cliente se crean mediante invitación del administrador.</p></div>
+        <div className="auth-heading"><span className="auth-icon"><LockKeyhole size={20} /></span><h2>Iniciar sesión</h2><p>El administrador crea las cuentas de cliente.</p></div>
         <div className="auth-role-tabs"><button type="button" className={role === 'client' ? 'selected' : ''} onClick={() => setRole('client')}>Cliente</button><button type="button" className={role === 'trainer' ? 'selected' : ''} onClick={() => setRole('trainer')}>Administrador</button></div>
         <form className="stack-form" onSubmit={(event) => { event.preventDefault(); void onSignIn(email.trim(), password, role) }}>
           <Field label="Correo electrónico"><div className="input-icon"><Mail size={16} /><input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div></Field>

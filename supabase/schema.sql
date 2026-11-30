@@ -418,9 +418,18 @@ begin
     duration_weeks = excluded.duration_weeks,
     is_archived = excluded.is_archived;
 
-  delete from public.routine_days where routine_id = routine_uuid;
+  delete from public.routine_days
+  where routine_id = routine_uuid
+    and id not in (
+      select (value ->> 'id')::uuid
+      from jsonb_array_elements(coalesce(p_routine -> 'days', '[]'::jsonb))
+    );
 
-  for day_data in select value from jsonb_array_elements(p_routine -> 'days')
+  update public.routine_days
+  set day_number = day_number + 10000
+  where routine_id = routine_uuid;
+
+  for day_data in select value from jsonb_array_elements(coalesce(p_routine -> 'days', '[]'::jsonb))
   loop
     day_uuid := (day_data ->> 'id')::uuid;
     insert into public.routine_days (id, routine_id, day_number, title, focus, sort_order)
@@ -431,7 +440,20 @@ begin
       day_data ->> 'title',
       coalesce(day_data ->> 'focus', ''),
       day_order
-    );
+    )
+    on conflict (id) do update set
+      day_number = excluded.day_number,
+      title = excluded.title,
+      focus = excluded.focus,
+      sort_order = excluded.sort_order
+    where public.routine_days.routine_id = routine_uuid;
+
+    delete from public.routine_exercises
+    where routine_day_id = day_uuid
+      and id not in (
+        select (value ->> 'id')::uuid
+        from jsonb_array_elements(coalesce(day_data -> 'exercises', '[]'::jsonb))
+      );
 
     move_order := 0;
     for move_data in select value from jsonb_array_elements(coalesce(day_data -> 'exercises', '[]'::jsonb))
@@ -456,7 +478,22 @@ begin
         coalesce(move_data ->> 'tempo', ''),
         coalesce(move_data ->> 'suggestedLoad', ''),
         move_order
-      );
+      )
+      on conflict (id) do update set
+        exercise_id = excluded.exercise_id,
+        exercise_name = excluded.exercise_name,
+        muscle_group = excluded.muscle_group,
+        equipment = excluded.equipment,
+        instructions = excluded.instructions,
+        video_url = excluded.video_url,
+        media_url = excluded.media_url,
+        sets = excluded.sets,
+        reps = excluded.reps,
+        rest_seconds = excluded.rest_seconds,
+        tempo = excluded.tempo,
+        suggested_load = excluded.suggested_load,
+        sort_order = excluded.sort_order
+      where public.routine_exercises.routine_day_id = day_uuid;
       move_order := move_order + 1;
     end loop;
     day_order := day_order + 1;

@@ -1,0 +1,124 @@
+-- Corrige pérdida de routine_day_id al editar rutinas, tolerancia horaria en workout_logs y catálogo base global.
+
+drop policy if exists "Membership gates workout creation" on public.workout_logs;
+create policy "Membership gates workout creation" on public.workout_logs as restrictive
+for insert to authenticated with check (
+  (select public.has_active_membership())
+  and (
+    (workout_logs.assignment_id is null and workout_logs.routine_day_id is null)
+    or exists (
+      select 1 from public.routine_assignments a
+      join public.routine_days d on d.routine_id = a.routine_id
+      where a.id = workout_logs.assignment_id
+        and a.client_id = workout_logs.client_id
+        and d.id = workout_logs.routine_day_id
+        and a.is_active
+        and current_date between (a.start_date - 1) and (a.end_date + 1)
+    )
+  )
+);
+
+create or replace function public.save_routine_bundle(p_routine jsonb)
+returns void language plpgsql security invoker set search_path = ''
+as $$
+declare
+  routine_uuid uuid := (p_routine ->> 'id')::uuid;
+  day_data jsonb;
+  move_data jsonb;
+  day_uuid uuid;
+  day_order integer := 0;
+  move_order integer;
+begin
+  insert into public.routines (id, trainer_id, name, goal, duration_weeks, is_archived)
+  values (routine_uuid, (select auth.uid()), p_routine ->> 'name', p_routine ->> 'goal',
+    (p_routine ->> 'durationWeeks')::integer, coalesce((p_routine ->> 'archived')::boolean, false))
+  on conflict (id) do update set name = excluded.name, goal = excluded.goal,
+    duration_weeks = excluded.duration_weeks, is_archived = excluded.is_archived;
+
+  delete from public.routine_days
+  where routine_id = routine_uuid
+    and id not in (
+      select (value ->> 'id')::uuid
+      from jsonb_array_elements(coalesce(p_routine -> 'days', '[]'::jsonb))
+    );
+
+  update public.routine_days
+  set day_number = day_number + 10000
+  where routine_id = routine_uuid;
+
+  for day_data in select value from jsonb_array_elements(coalesce(p_routine -> 'days', '[]'::jsonb)) loop
+    day_uuid := (day_data ->> 'id')::uuid;
+    insert into public.routine_days (id, routine_id, day_number, title, focus, sort_order)
+    values (day_uuid, routine_uuid, (day_data ->> 'number')::integer,
+      day_data ->> 'title', coalesce(day_data ->> 'focus', ''), day_order)
+    on conflict (id) do update set
+      day_number = excluded.day_number,
+      title = excluded.title,
+      focus = excluded.focus,
+      sort_order = excluded.sort_order
+    where public.routine_days.routine_id = routine_uuid;
+
+    delete from public.routine_exercises
+    where routine_day_id = day_uuid
+      and id not in (
+        select (value ->> 'id')::uuid
+        from jsonb_array_elements(coalesce(day_data -> 'exercises', '[]'::jsonb))
+      );
+
+    move_order := 0;
+    for move_data in select value from jsonb_array_elements(coalesce(day_data -> 'exercises', '[]'::jsonb)) loop
+      insert into public.routine_exercises (id, routine_day_id, exercise_id, exercise_name,
+        muscle_group, equipment, instructions, video_url, media_url, sets, reps, rest_seconds, tempo, suggested_load, sort_order)
+      values ((move_data ->> 'id')::uuid, day_uuid, nullif(move_data ->> 'exerciseId', '')::uuid,
+        move_data ->> 'name', move_data ->> 'muscleGroup', coalesce(move_data ->> 'equipment', ''),
+        coalesce(move_data ->> 'instructions', ''), nullif(move_data ->> 'videoUrl', ''),
+        nullif(move_data ->> 'mediaUrl', ''), (move_data ->> 'sets')::integer, move_data ->> 'reps',
+        (move_data ->> 'restSeconds')::integer, coalesce(move_data ->> 'tempo', ''),
+        coalesce(move_data ->> 'suggestedLoad', ''), move_order)
+      on conflict (id) do update set
+        exercise_id = excluded.exercise_id,
+        exercise_name = excluded.exercise_name,
+        muscle_group = excluded.muscle_group,
+        equipment = excluded.equipment,
+        instructions = excluded.instructions,
+        video_url = excluded.video_url,
+        media_url = excluded.media_url,
+        sets = excluded.sets,
+        reps = excluded.reps,
+        rest_seconds = excluded.rest_seconds,
+        tempo = excluded.tempo,
+        suggested_load = excluded.suggested_load,
+        sort_order = excluded.sort_order
+      where public.routine_exercises.routine_day_id = day_uuid;
+      move_order := move_order + 1;
+    end loop;
+    day_order := day_order + 1;
+  end loop;
+end;
+$$;
+
+-- Semilla global de ejercicios básicos (trainer_id NULL = visibles para todos los entrenadores)
+insert into public.exercises (id, trainer_id, name, muscle_group, equipment, instructions, media_url)
+values
+  ('00000000-0000-4000-8000-000000000101', null, 'Press de banca con barra', 'Pecho', 'Barra y banco', 'Retrae escápulas, baja la barra con control a la línea media del pecho y empuja firme.', '/exercises/bench-press-start.webp'),
+  ('00000000-0000-4000-8000-000000000102', null, 'Press inclinado con mancuernas', 'Pecho', 'Mancuernas y banco inclinado', 'Banco a 30°, desciende con codos a 45° del torso y sube sin chocar las mancuernas.', null),
+  ('00000000-0000-4000-8000-000000000103', null, 'Flexiones de pecho', 'Pecho', 'Peso corporal', 'Cuerpo alineado de cabeza a talones, abdomen firme y pecho cerca del suelo.', null),
+  ('00000000-0000-4000-8000-000000000104', null, 'Jalón al pecho en polea', 'Espalda', 'Polea alta', 'Inicia deprimiendo escápulas y lleva la barra a la parte alta del pecho sin balancear el torso.', '/exercises/lat-pulldown-start.webp'),
+  ('00000000-0000-4000-8000-000000000105', null, 'Remo con mancuerna a una mano', 'Espalda', 'Mancuerna y banco', 'Espalda neutra, lleva la mancuerna hacia la cadera apretando el dorsal arriba.', null),
+  ('00000000-0000-4000-8000-000000000106', null, 'Remo en polea baja sentado', 'Espalda', 'Polea baja', 'Torso erguido, tira del agarre hacia el abdomen juntando escápulas 1 segundo.', null),
+  ('00000000-0000-4000-8000-000000000107', null, 'Sentadilla a cajón o libre', 'Cuádriceps', 'Barra o mancuernas', 'Pies al ancho de hombros, desciende manteniendo rodillas alineadas con las puntas.', '/exercises/box-squat-start.webp'),
+  ('00000000-0000-4000-8000-000000000108', null, 'Prensa de piernas', 'Cuádriceps', 'Máquina prensa', 'Espalda baja pegada al respaldo, baja a 90° de flexión y extiende sin bloquear brusco.', null),
+  ('00000000-0000-4000-8000-000000000109', null, 'Zancadas con mancuernas', 'Cuádriceps', 'Mancuernas', 'Paso largo controlado, torso ligeramente inclinado y empuje firme con el talón delantero.', null),
+  ('00000000-0000-4000-8000-000000000110', null, 'Peso muerto rumano', 'Isquiotibiales', 'Barra o mancuernas', 'Bisagra de cadera con rodillas semirrígidas, barra pegada a los muslos sintiendo el estiramiento femoral.', '/exercises/romanian-deadlift-start.webp'),
+  ('00000000-0000-4000-8000-000000000111', null, 'Curl femoral en máquina', 'Isquiotibiales', 'Máquina femoral', 'Cadera fija contra el banco, flexiona con control y baja en 2 a 3 segundos.', null),
+  ('00000000-0000-4000-8000-000000000112', null, 'Puente de glúteos / Hip Thrust', 'Glúteos', 'Barra, mancuerna o peso corporal', 'Empuja con talones, retroversión pélvica arriba y pausa de 1 segundo en contracción máxima.', '/exercises/glute-bridge-start.webp'),
+  ('00000000-0000-4000-8000-000000000113', null, 'Press militar con mancuernas', 'Hombros', 'Mancuernas', 'Costillas abajo, abdomen firme y empuje vertical completo sin arquear la zona lumbar.', null),
+  ('00000000-0000-4000-8000-000000000114', null, 'Elevaciones laterales', 'Hombros', 'Mancuernas', 'Ligera inclinación adelante, sube hasta la altura de los hombros liderando con los codos.', null),
+  ('00000000-0000-4000-8000-000000000115', null, 'Face Pull en polea', 'Hombros', 'Polea con cuerda', 'Tira hacia la frente separando la cuerda y rotando externamente los hombros.', null),
+  ('00000000-0000-4000-8000-000000000116', null, 'Curl de bíceps con mancuernas', 'Bíceps', 'Mancuernas', 'Codos pegados al costado, sube supinando la muñeca sin impulsar con la espalda.', '/exercises/bicep-curl-start.webp'),
+  ('00000000-0000-4000-8000-000000000117', null, 'Extensión de tríceps en polea', 'Tríceps', 'Polea alta con cuerda', 'Codos fijos junto al torso, extiende por completo abriendo la cuerda al final.', null),
+  ('00000000-0000-4000-8000-000000000118', null, 'Plancha abdominal', 'Core', 'Peso corporal', 'Aprieta glúteos y abdomen manteniendo columna neutra y respiración controlada.', '/exercises/plank-main.webp'),
+  ('00000000-0000-4000-8000-000000000119', null, 'Dead Bug (Bicho muerto)', 'Core', 'Peso corporal', 'Zona lumbar pegada al suelo mientras extiendes brazo y pierna contrarios lentamente.', null),
+  ('00000000-0000-4000-8000-000000000120', null, 'Elevación de talones de pie', 'Pantorrillas', 'Máquina o mancuernas', 'Rango completo: pausa de 1 segundo abajo estirando y 1 segundo arriba en punta.', null),
+  ('00000000-0000-4000-8000-000000000121', null, 'Movilidad torácica y cadera (Flujo 90/90)', 'Movilidad', 'Peso corporal', 'Transiciones suaves respirando profundo, buscando amplitud sin dolor articular.', null)
+on conflict (id) do nothing;
