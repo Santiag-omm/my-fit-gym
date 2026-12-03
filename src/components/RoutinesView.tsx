@@ -6,6 +6,8 @@ import { Button, EmptyState } from './ui'
 
 export function RoutinesView({
   routines,
+  currentUserId = '',
+  isFullAdmin = true,
   onAdd,
   onAutoGenerate,
   onImportTemplate,
@@ -16,6 +18,8 @@ export function RoutinesView({
   onArchive,
 }: {
   routines: Routine[]
+  currentUserId?: string
+  isFullAdmin?: boolean
   onAdd: () => void
   onAutoGenerate: () => void
   onImportTemplate: (template: BasicRoutineTemplate) => Promise<void>
@@ -125,9 +129,10 @@ export function RoutinesView({
         <div className="routine-grid">{filtered.map((routine, index) => {
           const colors = ['routine-art-lime', 'routine-art-purple', 'routine-art-blue', 'routine-art-orange']
           const movementCount = routine.days.reduce((total, day) => total + day.exercises.length, 0)
+          const canManageRoutine = isFullAdmin || (Boolean(currentUserId) && routine.trainerId === currentUserId)
           return <article className={`routine-card ${routine.archived ? 'is-archived' : ''}`} key={routine.id}>
-            <div className={`routine-card-art ${colors[index % colors.length]}`}><span className="routine-card-number">{String(index + 1).padStart(2, '0')}</span><span className="routine-dumbbell"><Dumbbell size={39} strokeWidth={1.3} /></span><span className="routine-card-status">{routine.archived ? 'ARCHIVADA' : 'ACTIVA'}</span><button aria-label={`Editar ${routine.name}`} className="routine-edit-float" onClick={() => onEdit(routine)}><Edit3 size={15} /></button></div>
-            <div className="routine-card-body"><span className="routine-goal">{routine.goal}</span><h3>{routine.name}</h3><div className="routine-card-meta"><span><CalendarDays size={14} /> {routine.durationWeeks} semanas</span><span><Dumbbell size={14} /> {routine.days.length} días · {movementCount} ejercicios</span></div><div className="routine-card-actions"><Button variant="secondary" onClick={() => onAssign(routine)} disabled={routine.archived}><Plus size={15} /> Asignar</Button><div><button className="icon-button" title="Duplicar rutina" aria-label={`Duplicar ${routine.name}`} onClick={() => onDuplicate(routine)}><Copy size={15} /></button><button className="icon-button" title={routine.archived ? 'Restaurar rutina' : 'Archivar rutina'} aria-label={routine.archived ? 'Restaurar rutina' : 'Archivar rutina'} onClick={() => onArchive(routine)}><Archive size={15} /></button></div></div></div>
+            <div className={`routine-card-art ${colors[index % colors.length]}`}><span className="routine-card-number">{String(index + 1).padStart(2, '0')}</span><span className="routine-dumbbell"><Dumbbell size={39} strokeWidth={1.3} /></span><span className="routine-card-status">{routine.archived ? 'ARCHIVADA' : 'ACTIVA'}</span>{canManageRoutine && <button aria-label={`Editar ${routine.name}`} className="routine-edit-float" onClick={() => onEdit(routine)}><Edit3 size={15} /></button>}</div>
+            <div className="routine-card-body"><span className="routine-goal">{routine.goal}</span><h3>{routine.name}</h3><div className="routine-card-meta"><span><CalendarDays size={14} /> {routine.durationWeeks} semanas</span><span><Dumbbell size={14} /> {routine.days.length} días · {movementCount} ejercicios</span></div><div className="routine-card-actions"><Button variant="secondary" onClick={() => onAssign(routine)} disabled={routine.archived}><Plus size={15} /> Recomendar / Asignar</Button><div><button className="icon-button" title="Duplicar rutina" aria-label={`Duplicar ${routine.name}`} onClick={() => onDuplicate(routine)}><Copy size={15} /></button>{canManageRoutine && <button className="icon-button" title={routine.archived ? 'Restaurar rutina' : 'Archivar rutina'} aria-label={routine.archived ? 'Restaurar rutina' : 'Archivar rutina'} onClick={() => onArchive(routine)}><Archive size={15} /></button>}</div></div></div>
           </article>
         })}</div>
       ) : (

@@ -8,6 +8,7 @@ export function DashboardView({
   clients,
   routines,
   logs,
+  readOnlyClients = false,
   onAddClient,
   onAddRoutine,
   onAutoGenerateRoutine,
@@ -16,6 +17,7 @@ export function DashboardView({
   clients: Client[]
   routines: Routine[]
   logs: WorkoutLog[]
+  readOnlyClients?: boolean
   onAddClient: () => void
   onAddRoutine: () => void
   onAutoGenerateRoutine?: () => void
@@ -48,8 +50,8 @@ export function DashboardView({
       <div className="welcome-row">
         <div><p className="eyebrow">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase()}</p><h1>Tu espacio de entrenamiento <span>✦</span></h1><p className="page-subtitle">Un vistazo rápido a lo que está pasando con tu equipo.</p></div>
         <div className="welcome-actions">
-          <Button variant="secondary" onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button>
-          {onAutoGenerateRoutine && <Button variant="secondary" onClick={onAutoGenerateRoutine}><Sparkles size={15} /> Autogenerar rutina</Button>}
+          {!readOnlyClients && <Button variant="secondary" onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button>}
+          {onAutoGenerateRoutine && <Button variant="secondary" onClick={onAutoGenerateRoutine}><Sparkles size={15} /> Recomendar / Autogenerar</Button>}
           <Button onClick={onAddRoutine}><Plus size={16} /> Crear rutina</Button>
         </div>
       </div>
@@ -83,7 +85,7 @@ export function DashboardView({
         {activeClients.length ? <div className="dashboard-clients">{activeClients.slice(0, 4).map((client) => {
           const current = logs.filter((log) => log.clientId === client.id).length
           return <div className="dashboard-client" key={client.id}><Avatar name={client.name} /><div className="dashboard-client-info"><strong>{client.name}</strong><span>{client.goal}</span></div><span className="client-level">{client.level}</span><div className="client-sessions"><Clock3 size={14} /> {current} sesiones</div><button aria-label={`Ver lista de clientes, ${client.name}`} className="row-arrow" onClick={onManageClients}><OpenIcon size={15} /></button></div>
-        })}</div> : <EmptyState icon={<Users size={21} />} title="Empieza con tu primer cliente" detail="Añade a una persona para asignarle un plan de entrenamiento." action={<Button onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button>} />}</section>
+        })}</div> : <EmptyState icon={<Users size={21} />} title="Aún no hay clientes activos" detail={readOnlyClients ? 'El administrador general registrará los clientes del gimnasio.' : 'Añade a una persona para asignarle un plan de entrenamiento.'} action={!readOnlyClients ? <Button onClick={onAddClient}><Plus size={16} /> Añadir cliente</Button> : undefined} />}</section>
       <div className="dashboard-footnote"><span>✦</span> Un buen plan se adapta a la persona, no al revés.</div>
       {selectedLog && <WorkoutLogDetailModal log={selectedLog} clientName={clients.find((c) => c.id === selectedLog.clientId)?.name} onClose={() => setSelectedLog(null)} />}
     </div>

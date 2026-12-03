@@ -1,6 +1,8 @@
 import type { User } from '@supabase/supabase-js'
-import type { Assignment, Client, Exercise, Profile, Routine, RoutineDay, RoutineExercise, WorkoutLog, WorkspaceData } from '../types'
+import type { Assignment, Client, Exercise, Profile, Routine, RoutineDay, RoutineExercise, StaffMember, WorkoutLog, WorkspaceData } from '../types'
 import { supabase } from './supabase'
+
+export const SUPER_ADMIN_EMAIL = 'admingeneral@gym.com'
 
 function clientOrThrow() {
   if (!supabase) throw new Error('Supabase no está configurado.')
@@ -11,7 +13,7 @@ function throwOnError(error: { message: string } | null) {
   if (error) throw new Error(error.message)
 }
 
-export async function signIn(email: string, password: string, expectedRole: Profile['role']) {
+export async function signIn(email: string, password: string, expectedRole: 'trainer' | 'client') {
   const client = clientOrThrow()
   const { data, error } = await client.auth.signInWithPassword({ email, password })
   throwOnError(error)
@@ -25,12 +27,14 @@ export async function signIn(email: string, password: string, expectedRole: Prof
     throwOnError(signOutError)
     throw reason
   }
-  if (profile.role !== expectedRole) {
+  const isStaffAccount = profile.role === 'trainer' || profile.role === 'coach'
+  const matchesTab = expectedRole === 'trainer' ? isStaffAccount : profile.role === 'client'
+  if (!matchesTab) {
     const { error: signOutError } = await client.auth.signOut()
     throwOnError(signOutError)
     throw new Error(expectedRole === 'trainer'
-      ? 'Esta cuenta no tiene acceso de administrador. Elige «Cliente» o contacta al responsable del espacio.'
-      : 'Esta cuenta no tiene acceso de cliente. Elige «Entrenador / Admin».')
+      ? 'Esta cuenta no tiene acceso de administrador o entrenador. Elige «Cliente».'
+      : 'Esta cuenta pertenece al equipo del gimnasio. Elige «Administrador / Entrenador».')
   }
 }
 
@@ -56,7 +60,9 @@ export async function loadProfile(user: User): Promise<Profile> {
   const { data, error } = await client.from('profiles').select('id, full_name, role').eq('id', user.id).single()
   throwOnError(error)
   if (!data) throw new Error('No se encontró el perfil de esta cuenta.')
-  if (data.role !== 'trainer' && data.role !== 'client') throw new Error('El perfil no tiene un rol válido.')
+  if (data.role !== 'trainer' && data.role !== 'coach' && data.role !== 'client') {
+    throw new Error('El perfil no tiene un rol válido.')
+  }
   return { id: data.id, fullName: data.full_name, role: data.role }
 }
 
@@ -99,6 +105,7 @@ export async function loadWorkspace(): Promise<WorkspaceData> {
 
   const normalizedRoutines: Routine[] = (routines.data ?? []).map((routine) => ({
     id: routine.id,
+    trainerId: routine.trainer_id ?? '',
     name: routine.name,
     goal: routine.goal,
     durationWeeks: routine.duration_weeks,
@@ -171,7 +178,7 @@ export async function saveClient(clientData: Client, trainerId: string) {
   throwOnError(error)
 }
 
-export async function deleteClient(clientId: string, trainerId: string) {
+export async function deleteClient(clientId: string) {
   const client = clientOrThrow()
   const rpcResult = await client.rpc('delete_client_account', { p_client_id: clientId })
   if (!rpcResult.error) return
@@ -180,10 +187,32 @@ export async function deleteClient(clientId: string, trainerId: string) {
     throw new Error(rpcResult.error.message)
   }
 
-  const { error } = await client.from('clients').delete().eq('id', clientId).eq('trainer_id', trainerId)
+  const { error } = await client.from('clients').delete().eq('id', clientId)
   if (error) {
-    throw new Error('Ejecuta la migración supabase/migrations/20261130_routine_templates_and_fixes.sql en el SQL Editor para habilitar el borrado de clientes.')
+    throw new Error('Ejecuta la migración más reciente en el SQL Editor de Supabase para habilitar esta acción.')
   }
+}
+
+export async function updateClientRecommendation(clientId: string, notes: string) {
+  const { error } = await clientOrThrow().rpc('update_client_recommendation', {
+    p_client_id: clientId,
+    p_notes: notes,
+  })
+  throwOnError(error)
+}
+
+export async function loadStaffMembers(): Promise<StaffMember[]> {
+  const { data, error } = await clientOrThrow().rpc('list_staff_members')
+  if (error) {
+    if (/list_staff_members|schema cache|function/i.test(error.message)) return []
+    throw new Error(error.message)
+  }
+  return Array.isArray(data) ? (data as StaffMember[]) : []
+}
+
+export async function deleteStaffMember(staffId: string) {
+  const { error } = await clientOrThrow().rpc('delete_staff_member', { p_staff_id: staffId })
+  throwOnError(error)
 }
 
 export async function saveExercise(exercise: Exercise, trainerId: string) {
@@ -276,7 +305,6 @@ export async function saveAssignment(assignment: Assignment, trainerId: string, 
       .from('routine_assignments')
       .update({ is_active: false })
       .eq('client_id', assignment.clientId)
-      .eq('trainer_id', trainerId)
       .eq('is_active', true)
     throwOnError(deactivateError)
   }
@@ -330,6 +358,10 @@ async function invokeAccountFunction(name: string, body: Record<string, string>)
 
 export async function createClientAccount(clientId: string, password: string) {
   await invokeAccountFunction('create-client-account', { clientId, password })
+}
+
+export async function createStaffAccount(fullName: string, email: string, password: string) {
+  await invokeAccountFunction('create-staff-account', { fullName, email, password })
 }
 
 export async function changeTemporaryPassword(currentPassword: string, newPassword: string) {

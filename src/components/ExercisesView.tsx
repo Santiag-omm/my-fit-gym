@@ -8,11 +8,13 @@ import { Button, EmptyState, Modal } from './ui'
 
 export function ExercisesView({
   exercises,
+  readOnly = false,
   onAdd,
   onEdit,
   onImportBase,
 }: {
   exercises: Exercise[]
+  readOnly?: boolean
   onAdd: () => void
   onEdit: (exercise: Exercise) => void
   onImportBase: () => Promise<void>
@@ -53,14 +55,16 @@ export function ExercisesView({
         <h1>Ejercicios <span className="count-pill">{combinedExercises.length}</span></h1>
         <p className="page-subtitle">Catálogo gratuito integrado con demostraciones animadas en GIF.</p>
       </div>
-      <div className="heading-actions">
-        {missingCount > 0 && (
-          <Button variant="secondary" onClick={() => void handleImport()} disabled={importing}>
-            <Download size={15} /> {importing ? 'Guardando…' : `Guardar base en mi cuenta (${missingCount})`}
-          </Button>
-        )}
-        <Button onClick={onAdd}><Plus size={16} /> Añadir ejercicio</Button>
-      </div>
+      {!readOnly && (
+        <div className="heading-actions">
+          {missingCount > 0 && (
+            <Button variant="secondary" onClick={() => void handleImport()} disabled={importing}>
+              <Download size={15} /> {importing ? 'Guardando…' : `Guardar base en mi cuenta (${missingCount})`}
+            </Button>
+          )}
+          <Button onClick={onAdd}><Plus size={16} /> Añadir ejercicio</Button>
+        </div>
+      )}
     </div>
     <div className="catalog-summary"><div className="catalog-summary-icon"><Dumbbell size={20} /></div><div><strong>{combinedExercises.length} ejercicios con GIF animado listos para usar</strong><p>Todos los GIFs están incluidos gratis en la aplicación y disponibles al crear o autogenerar rutinas.</p></div><div className="catalog-muscle-count">{Math.max(0, muscles.length - 1)}<span>grupos musculares</span></div></div>
     <section className="panel exercise-library">
@@ -70,14 +74,16 @@ export function ExercisesView({
         return <article className={`exercise-card exercise-tone-${index % 4}`} key={exercise.id}>
           <div className="exercise-card-top">
             <span className="exercise-muscle-tag">{exercise.muscleGroup}</span>
-            <button
-              aria-label={`Editar ${exercise.name}`}
-              title="Personalizar o editar ejercicio"
-              className="icon-button"
-              onClick={() => onEdit(exercise.isBuiltIn ? { ...exercise, id: '' } : exercise)}
-            >
-              •••
-            </button>
+            {!readOnly && (
+              <button
+                aria-label={`Editar ${exercise.name}`}
+                title="Personalizar o editar ejercicio"
+                className="icon-button"
+                onClick={() => onEdit(exercise.isBuiltIn ? { ...exercise, id: '' } : exercise)}
+              >
+                •••
+              </button>
+            )}
           </div>
           <button type="button" className="exercise-media-wrap" onClick={() => setPreviewExercise(exercise)} aria-label={`Ver demostración animada de ${exercise.name}`}>
             <img className="exercise-media" src={mediaSrc} alt={`Demostración animada de ${exercise.name}`} loading="lazy" />

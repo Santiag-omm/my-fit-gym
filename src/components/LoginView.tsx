@@ -55,8 +55,8 @@ export function LoginView({ onSignIn, loading, error, configured }: {
           <a href="https://repdb.co" target="_blank" rel="noreferrer">Exercise data by RepDB (repdb.co)</a>
         </div>}
       </> : <>
-        <div className="auth-heading"><span className="auth-icon"><LockKeyhole size={20} /></span><h2>Iniciar sesión</h2><p>El administrador crea las cuentas de cliente.</p></div>
-        <div className="auth-role-tabs"><button type="button" className={role === 'client' ? 'selected' : ''} onClick={() => setRole('client')}>Cliente</button><button type="button" className={role === 'trainer' ? 'selected' : ''} onClick={() => setRole('trainer')}>Administrador</button></div>
+        <div className="auth-heading"><span className="auth-icon"><LockKeyhole size={20} /></span><h2>Iniciar sesión</h2><p>Accede como cliente o miembro del equipo del gimnasio.</p></div>
+        <div className="auth-role-tabs"><button type="button" className={role === 'client' ? 'selected' : ''} onClick={() => setRole('client')}>Cliente</button><button type="button" className={role === 'trainer' ? 'selected' : ''} onClick={() => setRole('trainer')}>Admin / Entrenador</button></div>
         <form className="stack-form" onSubmit={(event) => { event.preventDefault(); void onSignIn(email.trim(), password, role) }}>
           <Field label="Correo electrónico"><div className="input-icon"><Mail size={16} /><input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div></Field>
           <Field label="Contraseña"><div className="input-icon"><LockKeyhole size={16} /><input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div></Field>

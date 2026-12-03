@@ -1,6 +1,14 @@
-export type UserRole = 'trainer' | 'client'
+export type UserRole = 'trainer' | 'coach' | 'client'
 export type Membership = 'basica' | 'premium' | 'premium_plus'
 export type MembershipStatus = 'active' | 'pending' | 'expired' | 'suspended'
+
+export type StaffMember = {
+  id: string
+  fullName: string
+  email: string
+  role: 'trainer' | 'coach'
+  createdAt: string
+}
 
 export type Client = {
   id: string
@@ -53,6 +61,7 @@ export type RoutineDay = {
 
 export type Routine = {
   id: string
+  trainerId?: string
   name: string
   goal: string
   durationWeeks: number

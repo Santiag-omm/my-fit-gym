@@ -24,9 +24,9 @@ function request(body, token = 'Bearer valid') {
   })
 }
 
-function createAccountMocks({ role = 'trainer', linked = false, pending = false } = {}) {
+function createAccountMocks({ role = 'trainer', email = 'trainer@gym.com', linked = false, pending = false } = {}) {
   const calls = []
-  const caller = { auth: { getUser: async () => ({ data: { user: { id: 'trainer-1', app_metadata: { password_change_required: pending } } } }) } }
+  const caller = { auth: { getUser: async () => ({ data: { user: { id: 'trainer-1', email, app_metadata: { password_change_required: pending } } } }) } }
   const admin = {
     auth: { admin: { createUser: async (attributes) => {
       calls.push(['create', attributes])
@@ -39,10 +39,11 @@ function createAccountMocks({ role = 'trainer', linked = false, pending = false 
         eq(field, value) { filters.push([field, value]); return chain },
         is(field, value) { filters.push([field, value]); return chain },
         update(value) { calls.push(['link', value, filters]); return chain },
+        async upsert(value) { calls.push(['upsertProfile', value]); return { error: null } },
         async single() {
           if (table === 'profiles') return { data: { role }, error: null }
           calls.push(['clientFilters', filters])
-          return { data: { id: 'client-1', name: 'Cliente', email: 'client@example.test', profile_id: linked ? 'existing' : null }, error: null }
+          return { data: { id: 'client-1', name: 'Cliente', email: 'client@example.test', profile_id: linked ? 'existing' : null, membership: 'premium' }, error: null }
         },
         async maybeSingle() { return { data: { id: 'client-1' }, error: null } },
       }
@@ -52,14 +53,16 @@ function createAccountMocks({ role = 'trainer', linked = false, pending = false 
   return { calls, createClient: (_url, key) => key === 'service' ? admin : caller }
 }
 
-test('only an administrator can create a client account', async () => {
-  const mocks = createAccountMocks({ role: 'client' })
-  const result = await handlerFor('create-client-account', mocks.createClient)(request({ clientId: 'client-1', password: 'a secure password' }))
-  assert.equal(result.status, 403)
-  assert.equal(mocks.calls.length, 0)
+test('only a full administrator (not client or basic coach) can create a client account', async () => {
+  for (const deniedRole of ['client', 'coach']) {
+    const mocks = createAccountMocks({ role: deniedRole })
+    const result = await handlerFor('create-client-account', mocks.createClient)(request({ clientId: 'client-1', password: 'a secure password' }))
+    assert.equal(result.status, 403)
+    assert.equal(mocks.calls.length, 0)
+  }
 })
 
-test('account creation requires a temporary password and scopes the client to the trainer', async () => {
+test('account creation requires a temporary password on shared gym clients', async () => {
   const mocks = createAccountMocks()
   const handler = handlerFor('create-client-account', mocks.createClient)
   assert.equal((await handler(request({ clientId: 'client-1', password: 'short' }))).status, 400)
@@ -67,7 +70,27 @@ test('account creation requires a temporary password and scopes the client to th
   const creation = mocks.calls.find((call) => call[0] === 'create')[1]
   assert.equal(creation.app_metadata.password_change_required, true)
   assert.equal(creation.email_confirm, true)
-  assert.ok(mocks.calls.find((call) => call[0] === 'clientFilters')[1].some(([field, value]) => field === 'trainer_id' && value === 'trainer-1'))
+  assert.ok(mocks.calls.find((call) => call[0] === 'clientFilters')[1].some(([field, value]) => field === 'id' && value === 'client-1'))
+})
+
+test('only admingeneral@gym.com can create basic coach accounts', async () => {
+  const otherTrainer = createAccountMocks({ role: 'trainer', email: 'other@gym.com' })
+  assert.equal(
+    (await handlerFor('create-staff-account', otherTrainer.createClient)(
+      request({ fullName: 'Coach Uno', email: 'coach1@gym.com', password: 'a secure password' }),
+    )).status,
+    403,
+  )
+
+  const superAdmin = createAccountMocks({ role: 'trainer', email: 'admingeneral@gym.com' })
+  assert.equal(
+    (await handlerFor('create-staff-account', superAdmin.createClient)(
+      request({ fullName: 'Coach Uno', email: 'coach1@gym.com', password: 'a secure password' }),
+    )).status,
+    200,
+  )
+  const profileUpsert = superAdmin.calls.find((call) => call[0] === 'upsertProfile')[1]
+  assert.equal(profileUpsert.role, 'coach')
 })
 
 test('a linked client cannot receive a second account', async () => {

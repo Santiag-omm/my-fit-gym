@@ -31,7 +31,7 @@ Deno.serve(async (request: Request) => {
     return respond(400, 'Selecciona un cliente y una contraseña de 12 a 72 caracteres.')
   }
   const { data: client, error: clientError } = await admin.from('clients')
-    .select('id, name, email, profile_id, membership').eq('id', body.clientId).eq('trainer_id', userData.user.id).single()
+    .select('id, name, email, profile_id, membership').eq('id', body.clientId).single()
   if (clientError || !client) return respond(404, 'No se encontró el cliente.')
   if (client.profile_id) return respond(409, 'El cliente ya tiene una cuenta vinculada.')
   if (!client.email) return respond(400, 'Añade un correo al cliente antes de crear su cuenta.')
@@ -49,7 +49,7 @@ Deno.serve(async (request: Request) => {
     return respond(400, msg)
   }
   const { data: linked, error: linkError } = await admin.from('clients').update({ profile_id: created.user.id })
-    .eq('id', client.id).eq('trainer_id', userData.user.id).is('profile_id', null).select('id').maybeSingle()
+    .eq('id', client.id).is('profile_id', null).select('id').maybeSingle()
   if (linkError || !linked) {
     return respond(500, 'La cuenta se creó pero no se pudo vincular. Revisa Authentication → Users y el cliente antes de volver a intentarlo.')
   }
